@@ -1,54 +1,15 @@
+import { $, h, pick, str, lvl, toast, modal, dismiss, whenClosed, sheet, closeBtn, confirmBox, formData } from './ui.js';
 import { Link, rid } from './net.js';
 import * as vault from './vault.js';
 import { createGames, GAMES } from './games.js';
 import { createCall } from './call.js';
 import * as friends from './friends.js';
 import * as bell from './notify.js';
+import * as cloud from './cloud.js';
+import { createSync } from './sync.js';
+import { createSocial, face, nameOf, seenText } from './social.js';
 import { shower, setStill, isStill, repaint } from './fx.js';
 import { LEVELS, TOPICS, QUESTIONS, ROASTS, CARDS, PAIRS, MATCH, CLASH, METER, DODGES, STICKERS, EMOJI, THEMES, EFFECTS, LINES } from './decks.js';
-
-// ---------- helpers ----------
-const $ = (s) => document.querySelector(s);
-// Everything a partner sends is placed as text, never as HTML.
-function h(tag, props, ...kids) {
-  const [name, ...cls] = tag.split('.');
-  const el = document.createElement(name);
-  if (cls.length) el.className = cls.join(' ');
-  for (const [k, v] of Object.entries(props || {})) {
-    if (v == null || v === false) continue;
-    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else if (k in el && k !== 'list') el[k] = v;
-    else el.setAttribute(k, v === true ? '' : v);
-  }
-  el.append(...kids.flat().filter((x) => x != null && x !== false));
-  return el;
-}
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
-const str = (v, max = 2000) => (typeof v === 'string' ? v.slice(0, max) : '');
-const lvl = (v) => Math.min(4, Math.max(0, Math.trunc(Number(v)) || 0));
-let toastTimer;
-function toast(text) {
-  $('#toast').textContent = text;
-  $('#toast').classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => $('#toast').classList.remove('show'), 2600);
-}
-const modal = $('#modal');
-let onModalClose = null;
-// The browser's close event arrives late, so clean up right away and ignore it if a new sheet is already open.
-function dismiss() {
-  if (modal.open) modal.close();
-  modal.replaceChildren();
-  const f = onModalClose; onModalClose = null; f?.();
-}
-modal.addEventListener('close', () => { if (!modal.open) dismiss(); });
-modal.addEventListener('click', (e) => { if (e.target === modal) dismiss(); });
-function sheet(...kids) { dismiss(); modal.replaceChildren(...kids.flat().filter(Boolean)); modal.showModal(); }
-const closeBtn = (text = 'Close') => h('button.plain.wide', { onclick: () => dismiss() }, text);
-function confirmBox(title, text, yes, fn) {
-  sheet(h('h2', {}, title), h('p', {}, text),
-    h('div.row', {}, h('button.primary', { onclick: () => { dismiss(); fn(); } }, yes), h('button', { onclick: () => dismiss() }, 'Cancel')));
-}
 
 function setTheme(t) {
   if (!Object.hasOwn(THEMES, t)) t = 'club';
@@ -57,7 +18,8 @@ function setTheme(t) {
   root.dataset.mode = THEMES[t].light ? 'light' : 'dark';
   $('meta[name=theme-color]').content = THEMES[t].bar;
   repaint();
-  if (!R || R.o.theme === t) return;
+  if (cloud.me) localStorage.setItem('dark.look', t);
+  if (!R || R.cloud || R.o.theme === t) return;
   // Your look is yours: it stays for this room and never changes theirs.
   R.o.theme = t;
   sessionStorage.setItem(SESSION, JSON.stringify({ ...R.o, fresh: false }));
@@ -103,19 +65,23 @@ const app = $('#app');
 const adultCheck = () => h('label.check', {}, h('input', { type: 'checkbox', required: true, name: 'adult' }), 'I am 18 or older');
 const pinField = (props = {}) => h('label', {}, 'PIN', h('input', { name: 'pin', required: true, minLength: 4, maxLength: 40, autocomplete: 'off', autocapitalize: 'none', spellcheck: false, ...props }));
 const nameField = (value = '') => h('label', {}, 'Your name', h('input', { name: 'name', required: true, maxLength: 30, autocomplete: 'off', value }));
-const formData = (e) => { e.preventDefault(); return Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, String(v).trim()])); };
+
+// Holding the big picture opens the studio: an installed app has no address bar to type #studio into.
+function holdForStudio() {
+  let hold;
+  const letGo = () => clearTimeout(hold);
+  return { onpointerdown: () => { letGo(); hold = setTimeout(() => { location.hash = 'studio'; }, 1800); }, onpointerup: letGo, onpointerleave: letGo, onpointercancel: letGo, oncontextmenu: (e) => e.preventDefault() };
+}
+const clearHash = () => history.replaceState(null, '', location.pathname + location.search);
 
 function home() {
   setTheme(theme());
-  // Holding the big picture opens the studio: an installed app has no address bar to type #studio into.
   const mine = friends.all();
-  let hold;
-  const letGo = () => clearTimeout(hold);
-  const secret = { onpointerdown: () => { letGo(); hold = setTimeout(() => { location.hash = 'studio'; }, 1800); }, onpointerup: letGo, onpointerleave: letGo, onpointercancel: letGo, oncontextmenu: (e) => e.preventDefault() };
+  const secret = holdForStudio();
   app.replaceChildren(h('div.gate', {}, hero(secret),
     h('h1', {}, 'A secret room for two.'),
     h('p.dim', {}, 'Open a room, send the link, keep the PIN between you. Chats are never saved.'),
-    mine.length ? h('div.sheet.friends', {}, h('h2', {}, 'Your people'), mine.map((f) => h('div.item', {}, h('b', {}, f.friend), h('button.primary', { 'aria-label': `Open chat with ${f.friend}`, onclick: () => enter(friends.entry(f)) }, 'Open chat')))) : null,
+    savedRooms('Your people'),
     mine.length ? h('h2', {}, 'Or open a new room') : null,
     h('form.sheet', { onsubmit: (e) => {
       const f = formData(e);
@@ -124,8 +90,10 @@ function home() {
       nameField(), pinField({ placeholder: '4 characters or more' }),
       h('label', {}, 'A teasing first line (optional)', h('input', { name: 'intro', maxLength: 200, placeholder: 'I dare you to be honest.' })),
       adultCheck(), h('button.primary.wide', {}, 'Open my room')),
-    h('div.foot', {}, themeBtn()), installBtn()));
+    h('div.foot', {}, themeBtn(), h('button.plain', { onclick: () => { clearHash(); route(); } }, cloud.me ? 'Back to my chats' : 'Log in or sign up')), installBtn()));
 }
+
+const savedRooms = (title) => { const mine = friends.all(); return mine.length ? h('div.sheet.friends', {}, h('h2', {}, title), mine.map((f) => h('div.item', {}, h('b', {}, f.friend), h('button.primary', { 'aria-label': `Open chat with ${f.friend}`, onclick: () => enter(friends.entry(f)) }, 'Open chat')))) : null; };
 
 function gate(inv, error, name = '') {
   setTheme(inv.theme);
@@ -135,12 +103,13 @@ function gate(inv, error, name = '') {
     h('form.sheet', { onsubmit: (e) => { const f = formData(e); enter({ ...inv, role: 'guest', name: f.name, pin: f.pin, theme: theme() }); } },
       error && h('p.err', {}, error), nameField(name), pinField({ placeholder: `Ask ${inv.host} nicely` }), adultCheck(),
       h('button.primary.wide', {}, 'Let me in')),
-    h('div.foot', {}, themeBtn(), h('button.plain', { onclick: () => { history.replaceState(null, '', location.pathname + location.search); home(); } }, 'Start my own room'))));
+    h('div.foot', {}, themeBtn(), h('button.plain', { onclick: () => { clearHash(); home(); } }, 'Start my own room'))));
 }
 
 // ---------- room ----------
-const TTL = { m5: ['5 minutes', 3e5], h1: ['1 hour', 36e5], h24: ['24 hours', 864e5], once: ['After viewing', 0], keep: ['When we leave', 0] };
-const MAX_FILE = 30 * 1024 * 1024;
+const TTL = { m5: ['5 minutes', 3e5], h1: ['1 hour', 36e5], h24: ['24 hours', 864e5], d7: ['7 days', 6048e5], once: ['After viewing', 0], keep: ['When we leave', 0] };
+const ttlName = (k) => (k === 'keep' && R.cloud ? 'Never' : TTL[k][0]);
+const MAX_FILE = 30 * 1024 * 1024, MAX_SAVED = 15 * 1024 * 1024; // the free database has limited room
 const SESSION = 'slam.room';
 let R = null; // the open room; lives in memory only
 
@@ -148,17 +117,19 @@ const customQs = (list) => (Array.isArray(list) ? list : []).slice(0, 30).map((q
 
 function enter(o) {
   // Room name and PIN survive a refresh in this tab. Chats and answers do not.
+  const { keys, person } = o;
   o.cid ||= rid(20);
-  sessionStorage.setItem(SESSION, JSON.stringify({ ...o, fresh: false }));
+  if (!keys) sessionStorage.setItem(SESSION, JSON.stringify({ ...o, fresh: false }));
   const known = o.answers || {};
   R = {
-    o, tab: 'slam', level: 1, block: [], ttl: 'h1', reply: null, unread: 0, step: 0,
+    o, cloud: keys && new cloud.Room(keys), person, loading: !!keys, tab: 'slam', level: 1, block: [], ttl: keys ? 'keep' : 'h1', reply: null, unread: 0, step: 0,
     qs: [...QUESTIONS, ...customQs(o.questions)], answers: { ...known }, done: false,
-    peer: { name: o.role === 'guest' ? o.host : 'Your guest', level: null, block: [], done: false, answers: null },
+    peer: { name: person ? nameOf(person) : o.role === 'guest' ? o.host : 'Your guest', level: null, block: [], done: false, answers: null },
     msgs: new Map(), nodes: new Map(), seen: new Set(), inbound: new Map(), out: new Map(), dels: new Set(), burn: false,
     edits: new Map(), tot: null, score: [0, 0], live: false, typingAt: 0,
   };
   if (o.role === 'host' && R.qs.every((q) => R.answers[q.id])) R.done = true;
+  if (R.cloud) try { R.answers = JSON.parse(localStorage.getItem(draftKey())) || {}; } catch { /* start fresh */ }
   setTheme(o.theme);
   buildRoom();
   R.link = new Link({
@@ -166,6 +137,7 @@ function enter(o) {
     on: {
       status: (s) => { R.live = s === 'live'; R.state = s; drawHead(); drawPlay(); },
       ready: ({ newPeer }) => {
+        if (R.cloud) { R.call.end(null, false); R.games.sync(); R.sync.pull(); return; }
         if (!R.met) { R.met = true; bell.notify('Someone is here for you'); }
         if (newPeer) { R.out.clear(); R.dels.clear(); R.edits.clear(); R.burn = false; R.peer.done = false; R.peer.answers = null; R.tot = null; R.games.forget(); }
         R.call.end(null, false);
@@ -180,6 +152,7 @@ function enter(o) {
       },
       data: (m) => { try { receive(m); } catch (e) { console.warn('ignored a bad message', e); } },
       reject: (why) => {
+        if (R.cloud) return; // the saved chat works without the direct link
         const name = R.o.name, inv = R.o;
         closeRoom();
         gate(inv, { badpin: 'Wrong PIN. Try again.', locked: 'Too many wrong PINs. Wait a minute.', full: 'This room already has two people in it.' }[why], name);
@@ -188,11 +161,134 @@ function enter(o) {
   });
   R.call = createCall({ h, link: R.link, send, live: () => R?.live, name: () => R?.peer.name, toast, shell: app });
   R.link.start();
+  if (R.cloud) startSync();
   R.sweep = setInterval(sweep, 1000);
   if (o.role === 'host' && o.fresh) invite();
 }
 
 const send = (m) => R.link.send(m);
+const draftKey = () => `dark.draft.${R.o.room}`;
+// Sends something that should be saved. Tells the other phone to look, directly if it can.
+function keepIt(id, data, ttl = null, loud = false) {
+  const room = R;
+  return room.sync.do(id, async () => { await room.cloud.put(`${id}:${room.cloud.who}`, data, ttl); told(room, loud); if (id.startsWith('seal:')) room.sync.pull(); });
+}
+function told(room, loud) {
+  const there = room.link.send({ t: 'poke' });
+  if (loud && !there) cloud.ring(room.person.username);
+}
+function openPerson(person, unread) {
+  if (R?.person?.username === person.username) return;
+  closeRoom();
+  social.closeView();
+  cloud.pairWith(person).then((keys) => {
+    if (location.hash.toLowerCase() !== `#@${person.username}`) return;
+    enter({ role: keys.who === 'h' ? 'host' : 'guest', room: keys.room, pin: keys.pin, cid: keys.cid, host: nameOf(person), name: cloud.me.name, theme: theme(), keys, person });
+    show(unread ? 'chat' : 'us');
+  }).catch(() => toast('This chat could not be opened'));
+}
+function startSync() {
+  const room = R;
+  room.sync = createSync(room.cloud, {
+    live: () => room.live,
+    rows: (rows, first) => { if (R === room) fromCloud(rows, first); },
+    state: (ok, e) => { if (R !== room || room.synced === ok) return; room.synced = ok; drawHead(); if (e && e.kind !== 'offline') toast(cloud.says(e)); },
+    failed: (key, e) => { if (e.kind !== 'gone') toast(e.kind === 'full' ? cloud.says(e) : 'That could not be saved'); if (R === room && key.startsWith('m:')) { const m = R.msgs.get(key.slice(2)); if (m) { m.failed = true; drawMsg(m.id); } } },
+  });
+}
+const ORDER = (r) => (r.id.startsWith('p:') ? 0 : r.id.startsWith('m:') ? 1 : r.mine ? 2 : 3);
+// Rows from the database: everything on opening, then only what changed.
+function fromCloud(rows, first) {
+  const list = first ? [...rows].sort((a, b) => ORDER(a) - ORDER(b) || (ORDER(a) === 1 ? b.age_s - a.age_s || (a.data?.at || 0) - (b.data?.at || 0) : a.seq - b.seq)) : [...rows].sort((a, b) => ORDER(a) - ORDER(b) || a.seq - b.seq);
+  R.loading = first;
+  if (first) R.ui.log.replaceChildren();
+  for (const r of list) try { fromRow(r); } catch (e) { console.warn('ignored a bad row', e); }
+  R.loading = false;
+  if (!first) { seen(); return; }
+  R.ready = true;
+  emptyNote(); drawHead(); drawSlam(); drawPlay(); drawUs();
+  R.ui.log.scrollTop = 1e9;
+  const mine = Math.max(0, ...[...R.msgs.values()].filter((m) => m.me).map((m) => m.seq || 0)), from = Math.max(mine, cloud.readUpTo(R.o.room));
+  if (!chatVisible()) setUnread([...R.msgs.values()].filter((m) => !m.me && m.seq > from).length); else seen();
+  R.cloud.forgetFiles((id) => !R.msgs.has(id)).catch(() => {});
+}
+function fromRow(r) {
+  const [kind, id] = r.id.split(':'), { data, mine } = r, m = R.msgs.get(id);
+  switch (kind) {
+    case 'm': {
+      if (r.body === null) { if (m) { remove(id); if (m.blob || m.mime) R.cloud.forgetFiles((x) => x === id).catch(() => {}); } return; }
+      if (!data || data.id !== id || R.dels.has(id)) return;
+      if (m) {
+        m.seq = r.seq; m.acked = true;
+        if (typeof data.text === 'string' && data.text !== m.text && !(mine && R.sync.pending())) { m.text = str(data.text); m.edited = true; drawTable(); }
+        if (!m.bar) drawMsg(id);
+        return;
+      }
+      const x = clean(data);
+      if (!x) return;
+      Object.assign(x, { me: mine, seq: r.seq, acked: true, edited: !!data.edited, at: Date.now() - r.age_s * 1000 });
+      if (r.left_s != null) x.dies = Date.now() + r.left_s * 1000;
+      if (x.kind === 'file') { Object.assign(x, { mime: data.mime, size: data.size, scratch: data.scratch === true, from: r.who }); }
+      return add(x);
+    }
+    case 'r': if (m) { const e = str(data?.e, 16); if (mine) { if (R.sync.pending()) return; m.react = e; } else { const news = e && e !== m.theirReact && !R.loading; m.theirReact = e; if (news) { bell.notify('New reaction'); if (['💋', '🔥', '😈'].includes(e)) shower(); } } drawMsg(id); } return;
+    case 'yes': if (m?.kind === 'cute' && data && !m.yes) { m.yes = true; drawMsg(id); if (!R.loading && !mine) { shower(); toast('They said yes. Of course they did.'); } } return;
+    case 'p': if (!data) return; if (mine) { if (R.sync.pending()) return; R.level = lvl(data.level); R.block = (Array.isArray(data.block) ? data.block : []).filter((k) => Object.hasOwn(TOPICS, k)); drawHead(); drawPlay(); } else setPrefs(data); return;
+    case 'read': if (!data) return; if (mine) cloud.markRead(R.o.room, +data.seq || 0); else { R.theirRead = Math.max(R.theirRead || 0, +data.seq || 0); drawTicks(); } return;
+    case 'seal': if (id === 'slam') return slamRow(r); // falls through to the games
+    case 'round': case 'o': R.games.restore(r.id, r.body, data, mine);
+  }
+}
+function slamRow({ body, data, mine }) {
+  if (mine) {
+    if (R.sync.pending()) return;
+    if (body === null) { if (R.done) { R.done = false; R.answers = {}; R.step = 0; } else return; } else if (data && typeof data === 'object') { R.answers = data; R.done = true; }
+  } else {
+    const had = R.peer.done, first = !R.peer.answers;
+    R.peer.done = body !== null; R.peer.answers = data && typeof data === 'object' ? data : null;
+    if (!R.loading && R.peer.done && !had && !R.done) toast(`${R.peer.name} sealed their page. Your turn.`);
+    if (!R.loading && R.peer.answers && first) shower();
+  }
+  if (!R.ui.slam.contains(document.activeElement)) drawSlam();
+}
+// Tell them how far you have read, once per new message.
+function seen() {
+  if (!R?.cloud || !R.ready || !chatVisible()) return;
+  const top = Math.max(0, ...[...R.msgs.values()].filter((m) => !m.me).map((m) => m.seq || 0));
+  if (top <= (R.readPut || 0)) return;
+  R.readPut = top;
+  if (top <= cloud.readUpTo(R.o.room)) return;
+  cloud.markRead(R.o.room, top);
+  keepIt('read', { seq: top });
+}
+const tick = (m) => (m.failed ? 'not sent' : !m.acked ? 'waiting' : !R.cloud ? 'delivered' : m.seq && R.theirRead >= m.seq ? 'seen' : 'sent');
+function drawTicks() { for (const [id, n] of R.nodes) { const t = n.querySelector('.tick'); if (t) t.textContent = tick(R.msgs.get(id)); } }
+function setUnread(n) { R.unread = n; R.ui.badge.textContent = n; R.ui.badge.hidden = !n; }
+const secs = (m) => (m.dies ? Math.max(1, Math.round((m.dies - Date.now()) / 1000)) : null);
+function saveMsg(m) {
+  const room = R, ttl = TTL[m.ttl][1] ? secs(m) : null;
+  room.sync.do(`m:${m.id}`, async () => {
+    if (!room.msgs.has(m.id)) return;
+    if (m.blob && !m.stored) { await room.cloud.putFile(m.id, m.blob, ttl); m.stored = true; if (!room.msgs.has(m.id)) return room.cloud.del(rowsOf(m)); }
+    const { id, kind, text, reply, type, level, mime, size, scratch, fx, edited, at } = m;
+    m.seq = await room.cloud.put(`m:${id}`, { id, kind, text, ttl: m.ttl, reply, type, level, mime, size, scratch, fx, edited, at }, ttl) || m.seq;
+    m.acked = true; m.failed = false; room.out.delete(m.id);
+    if (R === room) { drawTicks(); }
+    told(room, true);
+  });
+}
+const rowsOf = (m) => [`m:${m.id}`, `r:${m.id}:h`, `r:${m.id}:g`, `yes:${m.id}:h`, `yes:${m.id}:g`, ...Array.from({ length: m.mime ? cloud.pieces(m.size) : 0 }, (_, i) => `f:${m.id}:${i}`)];
+async function fetchFile(m) {
+  if (m.loadingFile) return;
+  const room = R; m.loadingFile = true; m.lost = false; drawMsg(m.id);
+  try {
+    const b = await room.cloud.getFile(m.id, m.from, m.size, m.mime, m.ttl === 'keep');
+    if (R !== room || !R.msgs.has(m.id)) return;
+    m.url = URL.createObjectURL(b);
+  } catch { m.lost = true; }
+  m.loadingFile = false;
+  if (R === room && R.msgs.has(m.id)) { const l = R.ui.log, end = l.scrollHeight - l.scrollTop - l.clientHeight < 140; drawMsg(m.id); if (end) l.scrollTop = 1e9; }
+}
 function hello() {
   send({ t: 'hello', name: R.o.name, level: R.level, block: R.block, done: R.done, qs: R.o.role === 'host' ? (R.o.questions || []) : null });
   trade();
@@ -210,7 +306,7 @@ function closeRoom() {
   R.rec?.stop(true);
   R.call.end(null, false); R.games.stop();
   for (const m of R.msgs.values()) if (m.url) URL.revokeObjectURL(m.url);
-  R.link.stop();
+  R.link.stop(); R.sync?.stop();
   if (modal.open) dismiss();
   sessionStorage.removeItem(SESSION);
   R = null;
@@ -218,7 +314,7 @@ function closeRoom() {
 function leave() {
   confirmBox('Leave the room?', R.live ? 'This wipes the chat and answers on both phones.' : 'This wipes everything here. They are offline, so their copy goes when its timer ends or they close the page.', 'Leave and burn', () => {
     send({ t: 'bye' });
-    setTimeout(() => { closeRoom(); history.replaceState(null, '', location.pathname + location.search); home(); }, R.live ? 300 : 0);
+    setTimeout(() => { closeRoom(); clearHash(); home(); }, R.live ? 300 : 0);
   });
 }
 function invite() {
@@ -233,31 +329,32 @@ function buildRoom() {
   const tab = (id, label) => h(`button.t-${id}`, { role: 'tab', onclick: () => show(id) }, label);
   R.ui = {
     who: h('button.who', { 'aria-label': 'Profile', onclick: profile }), level: h('button', { onclick: boundaries }),
-    slam: h('section.pane.scroll', { 'aria-label': 'Slambook' }), play: h('section.pane.scroll', { 'aria-label': 'Play' }),
+    us: h('section.pane.scroll', { 'aria-label': 'Us' }), slam: h('section.pane.scroll', { 'aria-label': 'Slambook' }), play: h('section.pane.scroll', { 'aria-label': 'Play' }),
     chat: h('section.pane.chat', { 'aria-label': 'Chat' }), log: h('div.log'), reply: h('div.replying'),
     badge: h('span.badge', { hidden: true }),
-    tabs: h('nav.tabs', { role: 'tablist' }, tab('slam', 'Slambook'), tab('play', 'Play'), tab('chat', 'Chat')),
+    tabs: h('nav.tabs', { role: 'tablist' }, R.cloud && tab('us', 'Us'), tab('slam', 'Slambook'), tab('play', 'Play'), tab('chat', 'Chat')),
   };
   R.ui.tabs.lastChild.append(R.ui.badge);
   app.replaceChildren(h('div.room', {},
-    h('header.head', {}, R.ui.who, h('button', { 'aria-label': 'Call', onclick: askCall }, '📞'), R.ui.level, h('button', { onclick: menu }, 'Menu')),
-    h('div.body', {}, R.ui.slam, R.ui.play, R.ui.chat), R.ui.tabs));
-  buildChat(); buildPlay(); drawHead(); drawSlam(); drawPlay(); show('slam');
+    h('header.head', {}, R.cloud && h('button.plain.backto', { 'aria-label': 'Back to chats', onclick: () => { location.hash = ''; } }, '‹'), R.ui.who, h('button', { 'aria-label': 'Call', onclick: askCall }, '📞'), R.ui.level, h('button', { onclick: menu }, 'Menu')),
+    h('div.body', {}, R.ui.us, R.ui.slam, R.ui.play, R.ui.chat), R.ui.tabs));
+  buildChat(); buildPlay(); drawHead(); drawSlam(); drawPlay(); drawUs(); show(R.cloud ? 'us' : 'slam');
 }
 function show(id) {
   R.tab = id;
-  for (const p of ['slam', 'play', 'chat']) {
+  for (const p of ['us', 'slam', 'play', 'chat']) {
     R.ui[p].style.display = p === id ? '' : 'none';
-    R.ui.tabs.querySelector(`.t-${p}`).setAttribute('aria-selected', p === id);
+    R.ui.tabs.querySelector(`.t-${p}`)?.setAttribute('aria-selected', p === id);
   }
   const pane = R.ui[id]; pane.classList.remove('enter'); void pane.offsetWidth; pane.classList.add('enter');
   if (id === 'play' && R.game) R.ui.tiles[R.game].classList.remove('ping');
-  if (id === 'chat') { R.unread = 0; R.ui.badge.hidden = true; R.ui.log.scrollTop = 1e9; }
+  if (id === 'chat') { setUnread(0); R.ui.log.scrollTop = 1e9; seen(); }
+  if (id === 'us') drawUs();
 }
 const chatVisible = () => !document.hidden && (R.tab === 'chat' || matchMedia('(min-width:900px)').matches);
 function drawHead() {
   if (!R) return;
-  const text = R.live ? (R.typingAt > Date.now() ? 'typing...' : 'here with you') : R.state === 'offline' ? 'connecting...' : 'not here right now';
+  const text = R.live ? (R.typingAt > Date.now() ? 'typing...' : 'here with you') : R.cloud ? (R.synced === false ? 'connecting...' : seenText(R.person.seen) || 'away') : R.state === 'offline' ? 'connecting...' : 'not here right now';
   R.ui.who.replaceChildren(h('b', {}, R.peer.name), h(`span.state.small.dim${R.live ? '.live' : ''}`, {}, text));
   if (R.ui.typing) R.ui.typing.hidden = !(R.live && R.typingAt > Date.now());
   R.ui.level.textContent = LEVELS[playLevel()].name;
@@ -265,16 +362,27 @@ function drawHead() {
 function menu() {
   const go = (label, fn) => h('button', { onclick: () => { dismiss(); fn(); } }, label);
   sheet(h('h2', {}, 'Menu'), h('div.menu', {},
-    R.o.role === 'host' && go('Invite link and PIN', invite), go('Boundaries', boundaries),
+    R.o.role === 'host' && !R.cloud && go('Invite link and PIN', invite), go('Boundaries', boundaries),
     go('Change the look', pickTheme),
     go(isStill() ? 'Turn the motion on' : 'Calm the motion', () => setStill(!isStill())),
     installBtn(), bellBtn(),
-    friends.all().length ? go('My people', () => { const l = () => { closeRoom(); history.replaceState(null, '', location.pathname + location.search); home(); }; if (R.msgs.size) confirmBox('Close this chat?', 'Your copy of the messages goes. Theirs stays until the timers end.', 'Close it', l); else l(); }) : null,
-    go('Burn the chat on both phones', askBurn), go('Leave room', leave)),
-  h('p.small.dim', {}, 'Only two people fit in a room. Timers cannot stop a screenshot.'), closeBtn());
+    !R.cloud && friends.all().length ? go('My people', () => { const l = () => { closeRoom(); clearHash(); home(); }; if (R.msgs.size) confirmBox('Close this chat?', 'Your copy of the messages goes. Theirs stays until the timers end.', 'Close it', l); else l(); }) : null,
+    go('Burn the chat on both phones', askBurn), R.cloud ? go('Remove, block or report', () => social.more(R.person)) : go('Leave room', leave)),
+  h('p.small.dim', {}, R.cloud ? 'Only the two of you can read this chat. Timers cannot stop a screenshot.' : 'Only two people fit in a room. Timers cannot stop a screenshot.'), closeBtn());
 }
 // ---------- profile and friends ----------
+function drawUs() {
+  if (!R?.cloud) return;
+  const p = R.person, last = [...R.msgs.values()].filter((m) => m.kind !== 'sys').pop();
+  const tile = (art, name, fn, note) => h('button.tile', { onclick: fn }, h(`span.art.${art}`), h('span', {}, name), note && h('small', {}, note));
+  R.ui.us.replaceChildren(h('div', {}, h('div.card', {}, face(p.look, true), h('h1', {}, nameOf(p)), h('p.dim', {}, `@${p.username}`),
+    h('div.chips.center', {}, h('button', { onclick: () => social.connect(p, drawUs) }, `Your ${str(p.mine.as, 30) || 'Friend'} ✎`), p.note.as && h('span.bond', {}, `Calls you: ${str(p.note.as, 30)}`)), p.bio && h('p.quote', {}, p.bio)),
+  h('div.tiles', {}, tile('lips', 'Chat', () => show('chat'), R.unread ? `${R.unread} new` : last ? '' : 'Say something first'), tile('envelope', 'Slambook', () => show('slam'), R.done && R.peer.answers ? 'Both open' : R.done ? 'Yours is sealed' : R.peer.done ? 'Your turn' : ''),
+    tile('dice', 'Truth, dare or flirt', () => { show('play'); openGame(null); }), tile('neon', 'Call', askCall)),
+  h('h2.more', {}, 'Games'), h('div.tiles', {}, Object.entries(R.ui.tiles).map(([k, t]) => h('button.tile', { className: t.className, onclick: () => { show('play'); openGame(k); } }, t.firstChild.cloneNode(), h('span', {}, t.lastChild.textContent))))));
+}
 function profile() {
+  if (R.cloud) return show('us');
   const kept = friends.find(R.o.room), who = R.peer.name;
   sheet(h('div.art.lips.face', { 'aria-hidden': 'true' }), h('h2', {}, who), h('p.dim', {}, R.live ? 'Here with you' : 'Not here right now'),
     h('div.menu', {},
@@ -303,8 +411,9 @@ function onFriend(m) {
 const bellBtn = () => (!bell.supported ? h('p.small.dim', {}, 'To get notifications on iPhone, add The Dark to the home screen first.')
   : bell.allowed() ? h('button', { disabled: true }, 'Notifications are on')
     : bell.refused() ? h('p.small.dim', {}, 'Notifications are blocked. Allow them in the browser settings for this site.')
-      : h('button', { onclick: async () => { const ok = await bell.ask(); dismiss(); toast(ok ? 'Notifications are on' : 'Notifications stay off'); } }, 'Turn on notifications'));
+      : h('button', { onclick: async () => { const ok = await bell.ask(); if (ok) cloud.registerDevice(); dismiss(); if (!R && cloud.me && !location.hash) social.chats(); toast(ok ? 'Notifications are on' : 'Notifications stay off'); } }, 'Turn on notifications'));
 function askCall() {
+  if (R.cloud && !R.live) return sheet(h('h2', {}, `${R.peer.name} is not here.`), h('p', {}, 'Calls connect when you both have this chat open.'), h('div.menu', {}, h('button.primary', { onclick: () => { dismiss(); post({ kind: 'sys', text: `${R.o.name} wants to call you. Open this chat.` }); toast('Asked'); } }, 'Ask them to come')), closeBtn('Not now'));
   sheet(h('h2', {}, `Call ${R.peer.name}?`), h('p.dim', {}, 'It rings on their phone. They choose whether to answer, and with what.'),
     h('div.menu', {}, h('button.primary', { onclick: () => { dismiss(); R.call.start(true); } }, 'Video call'), h('button', { onclick: () => { dismiss(); R.call.start(false); } }, 'Voice call')), closeBtn('Not now'));
 }
@@ -320,7 +429,7 @@ function boundaries() {
     Object.entries(TOPICS).map(([k, label]) => h('label.check', {}, h('input', { type: 'checkbox', checked: draft.block.has(k), onchange: (e) => draft.block[e.target.checked ? 'add' : 'delete'](k) }), label)),
     h('button.primary.wide', { onclick: () => {
       R.level = draft.level; R.block = [...draft.block];
-      send({ t: 'prefs', level: R.level, block: R.block });
+      if (R.cloud) keepIt('p', { level: R.level, block: R.block }); else send({ t: 'prefs', level: R.level, block: R.block });
       dismiss(); drawHead(); drawPlay(); R.nodes.forEach((_, id) => drawMsg(id));
       toast(`Playing at ${LEVELS[playLevel()].name}`);
     } }, 'Save'), closeBtn('Cancel'));
@@ -331,7 +440,7 @@ function drawSlam() {
   const box = R.ui.slam;
   if (!R.done) return drawQuestion(box);
   const wipe = h('button.plain', { onclick: () => confirmBox('Wipe your answers?', 'They disappear from both phones.', 'Wipe', () => {
-    R.done = false; R.answers = {}; R.step = 0; send({ t: 'slamwipe' }); drawSlam();
+    R.done = false; R.answers = {}; R.step = 0; if (R.cloud) { const room = R; room.sync.do('seal:slam', async () => { await room.cloud.del([`seal:slam:${room.cloud.who}`]); told(room); }); } else send({ t: 'slamwipe' }); drawSlam();
   }) }, 'Wipe my answers');
   if (!R.peer.answers) {
     box.replaceChildren(h('div', {}, h('h1', {}, 'Your page is sealed.'),
@@ -352,8 +461,11 @@ function drawQuestion(box) {
   const i = Math.min(R.step, R.qs.length - 1), q = R.qs[i], last = i === R.qs.length - 1;
   const next = (v) => {
     if (v != null) R.answers[q.id] = v;
+    if (R.cloud) try { localStorage.setItem(draftKey(), JSON.stringify(R.answers)); } catch { /* the page still works */ }
     if (!last) { R.step = i + 1; return drawSlam(); }
-    R.done = true; send({ t: 'slamdone' }); trade(); drawSlam();
+    R.done = true;
+    if (R.cloud) { keepIt('seal:slam', R.answers, null, true); localStorage.removeItem(draftKey()); } else { send({ t: 'slamdone' }); trade(); }
+    drawSlam();
   };
   const field = h('textarea', { value: R.answers[q.id] || '', maxLength: 600, 'aria-label': q.q, oninput: (e) => { R.answers[q.id] = e.target.value; } });
   box.replaceChildren(h('div', {}, h('p.dim.small', {}, `${i + 1} of ${R.qs.length}`), h('progress', { max: R.qs.length, value: i }), h('h1', {}, q.q),
@@ -422,7 +534,8 @@ function buildPlay() {
   const sealed = h('input', { maxLength: 300, placeholder: 'Ask what you keep not asking', 'aria-label': 'Sealed question' });
   Object.assign(R.ui, { deck: h('p.dim'), draft: h('div'), table: h('div.table'), tot: h('div'),
     tickets: h('div.draw', {}, Object.entries(TICKETS).map(([t, art]) => h('button', { 'data-type': t, onclick: () => drawCard(t) }, h(`span.art.${art}`), t[0].toUpperCase() + t.slice(1)))) });
-  R.games = createGames({ h, me: R.o.role === 'host' ? 'h' : 'g', peerName: () => R.peer.name, live: () => R.live, send: (m) => !!R.link && send(m), post, toast, shower, playable, pick, str, rid,
+  const room = R;
+  R.games = createGames({ store: R.cloud ? (id, data, ttl) => { if (R === room) keepIt(id, data, ttl, true); } : null, h, me: R.o.role === 'host' ? 'h' : 'g', peerName: () => R.peer.name, live: () => R.live, send: (m) => !!R.link && send(m), post, toast, shower: (...a) => { if (!R?.loading) shower(...a); }, playable, pick, str, rid,
     tell: tellGame, talk: (text) => { setReply({ text }); show('chat'); R.ui.input.focus(); }, room: R.o.room, still: isStill });
   const extra = {
     tot: ['dice', 'This or that', R.ui.tot],
@@ -446,7 +559,7 @@ function openGame(k) {
 }
 // Something happened in a game they are not looking at: mark its tile and say so.
 function tellGame(k, text) {
-  if (!R) return;
+  if (!R || R.loading) return;
   bell.notify('Your turn');
   if (R.tab === 'play' && R.game === k) return;
   if (!R.ui.tiles[k].classList.contains('ping')) toast(text);
@@ -506,13 +619,14 @@ function buildChat() {
   const smile = R.ui.smile = h('button', { type: 'button', 'aria-label': 'Emojis, stickers and GIFs', 'aria-expanded': 'false', onclick: () => tray(R.ui.tray.hidden ? 'Emoji' : null) }, '😊');
   R.ui.chat.append(R.ui.log, R.ui.typing, h('div.composer', {}, R.ui.reply, R.ui.fx,
     h('div.tools', {}, smile, h('button', { type: 'button', 'aria-label': 'Send a photo, GIF, video or audio file', onclick: () => file.click() }, '📎'), mic,
-      h('select', { 'aria-label': 'Messages disappear after', onchange: (e) => { R.ttl = e.target.value; } }, Object.entries(TTL).map(([k, [n]]) => h('option', { value: k, selected: k === R.ttl }, `⏳ ${n}`))),
+      h('select', { 'aria-label': 'Messages disappear after', onchange: (e) => { R.ttl = e.target.value; } }, Object.keys(TTL).map((k) => h('option', { value: k, selected: k === R.ttl }, `⏳ ${ttlName(k)}`))),
       h('button.plain', { type: 'button', onclick: askBurn }, 'Burn all')), R.ui.tray,
     h('form', { onsubmit: (e) => { e.preventDefault(); const v = input.value.trim(); if (!v) return; post({ kind: 'text', text: v, ttl: R.ttl, fx: R.fx }); setFx(''); R.sentTyping = 0; input.value = ''; input.focus(); } },
       file, input, h('button.primary', {}, 'Send'))));
   emptyNote();
 }
 function emptyNote() {
+  if (R.loading) return;
   if (!R.msgs.size) R.ui.log.replaceChildren(h('div.empty.dim', {}, h('h3', {}, 'Nobody has said anything yet.'), 'Someone has to go first. Steal a line:', h('div.lines', {}, playable(LINES).sort(() => Math.random() - 0.5).slice(0, 3).map((l) => h('button', { onclick: () => useLine(l.text) }, l.text))), h('p.small', {}, 'Swipe a message to reply. Double-tap for 🔥.')));
   else R.ui.log.querySelector('.empty')?.remove();
 }
@@ -546,18 +660,18 @@ function setReply(r) {
   R.ui.reply.replaceChildren(...(r ? [h('div.ref', {}, r.text), h('button.plain', { type: 'button', 'aria-label': 'Cancel reply', onclick: () => setReply(null) }, '✕')] : []));
 }
 const askBurn = () => confirmBox('Burn the whole chat?', 'Every message, photo and voice note is wiped on both phones.', 'Burn it', () => {
-  if (!send({ t: 'burn' })) { R.burn = true; toast('Burned here. Theirs burns when they are back.'); } else toast('Gone.');
+  if (R.cloud) { const room = R; room.sync.drop((k) => /^(m|r|yes):/.test(k)); room.sync.do('burn', async () => { await room.cloud.del(null); told(room); }); toast('Gone.'); } else if (!send({ t: 'burn' })) { R.burn = true; toast('Burned here. Theirs burns when they are back.'); } else toast('Gone.');
   burn();
 });
 function burn() { R.out.clear(); R.inbound.clear(); [...R.msgs.keys()].forEach(remove); setReply(null); }
 
 function post(m, blob) {
-  const msg = { id: rid(), ttl: m.ttl || 'h1', reply: R.reply?.text, ...m, me: true, at: Date.now() };
+  const msg = { id: rid(), ttl: m.ttl || (R.cloud ? 'keep' : 'h1'), reply: R.reply?.text, ...m, me: true, at: Date.now() };
   if (blob) { msg.blob = blob; msg.mime = blob.type; msg.size = blob.size; msg.url = URL.createObjectURL(blob); }
   setReply(null);
   R.out.set(msg.id, msg);
   add(msg);
-  pump();
+  if (R.cloud) saveMsg(msg); else pump();
 }
 // Sends queued messages in order. Anything not acknowledged goes again after a reconnect.
 async function pump() {
@@ -579,18 +693,19 @@ async function pump() {
 }
 
 function add(m) {
-  if (TTL[m.ttl][1]) m.dies = Date.now() + TTL[m.ttl][1];
+  if (TTL[m.ttl][1] && !m.dies) m.dies = Date.now() + TTL[m.ttl][1];
   R.msgs.set(m.id, m);
   emptyNote();
   const near = R.ui.log.scrollHeight - R.ui.log.scrollTop - R.ui.log.clientHeight < 140;
   drawMsg(m.id);
+  if (R.loading) return;
   R.nodes.get(m.id).classList.add('new');
   if (!m.me && R.typingAt) { R.typingAt = 0; drawHead(); }
   if (m.fx === 'shout' && !m.me) navigator.vibrate?.([60, 40, 60]);
   if (m.kind === 'card') drawTable();
   if (m.me || near) R.ui.log.scrollTop = 1e9;
   if (!m.me && document.hidden) bell.notify('New message');
-  if (!m.me && !chatVisible()) { R.unread++; R.ui.badge.textContent = R.unread; R.ui.badge.hidden = false; if (m.kind === 'card') toast(`${R.peer.name} sent you a ${m.type}`); }
+  if (!m.me && !chatVisible()) { setUnread(R.unread + 1); if (m.kind === 'card') toast(`${R.peer.name} sent you a ${m.type}`); }
 }
 function remove(id) {
   const m = R.msgs.get(id);
@@ -610,13 +725,21 @@ function editMsg(m) {
     dismiss();
     if (v === m.text) return;
     m.text = v; m.edited = true;
-    if (!send({ t: 'edit', id: m.id, text: v })) R.edits.set(m.id, v);
+    if (R.cloud) saveMsg(m); else if (!send({ t: 'edit', id: m.id, text: v })) R.edits.set(m.id, v);
     drawMsg(m.id); drawTable();
   } }, 'Save'), h('button', { onclick: () => dismiss() }, 'Cancel')));
   t.focus();
 }
-function unsend(m) { removeBoth(m.id); toast(R.live ? 'Unsent' : 'Unsent here. Theirs goes when they are back.'); }
-function removeBoth(id) { remove(id); if (!send({ t: 'del', id })) R.dels.add(id); }
+function unsend(m) { removeBoth(m.id); toast(R.live || R.cloud ? 'Unsent' : 'Unsent here. Theirs goes when they are back.'); }
+function removeBoth(id) {
+  const m = R.msgs.get(id);
+  remove(id);
+  if (R.cloud) {
+    const room = R; if (!m) return;
+    R.dels.add(id); R.sync.drop((k) => k.endsWith(`:${id}`));
+    return void room.sync.do(`del:${id}`, async () => { await room.cloud.del(rowsOf(m)); if (m.mime) room.cloud.forgetFiles((x) => x === id).catch(() => {}); told(room); });
+  }
+  if (!send({ t: 'del', id })) R.dels.add(id); }
 const left = (m) => {
   if (m.ttl === 'once') return 'view once';
   if (!m.dies) return '';
@@ -631,7 +754,7 @@ function sweep() {
   }
   if (R.typingAt && R.typingAt < Date.now()) { R.typingAt = 0; drawHead(); }
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && R) { sweep(); if (chatVisible()) { R.unread = 0; R.ui.badge.hidden = true; } } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && R) { sweep(); if (chatVisible()) { setUnread(0); seen(); } } });
 
 function mediaEl(m) {
   const kind = m.mime.split('/')[0];
@@ -642,10 +765,18 @@ function viewOnce(m) {
   const body = m.url ? mediaEl(m) : h('p.quote', {}, m.text);
   sheet(h('p.tag', {}, 'One look. It is gone when you close this.'), body, closeBtn('Done looking'));
   R.viewing = m.id;
-  onModalClose = () => { if (R?.viewing === m.id) { R.viewing = null; removeBoth(m.id); } };
+  whenClosed(() => { if (R?.viewing === m.id) { R.viewing = null; removeBoth(m.id); } });
 }
 function bodyOf(m) {
   const them = !m.me;
+  if (R.cloud && m.mime && !m.url) {
+    if (m.lost) return h('button', { onclick: () => fetchFile(m) }, 'Could not load. Try again');
+    if (!m.loadingFile) {
+      const recent = [...R.msgs.keys()].slice(-30).includes(m.id);
+      if (!recent || R.loading || m.size > 3e6 || m.ttl === 'once') { if (recent && m.size <= 3e6 && m.ttl !== 'once') queueMicrotask(() => { if (R?.msgs.has(m.id)) fetchFile(m); }); else if (m.ttl !== 'once' || them) return h('button', { onclick: async () => { await fetchFile(m); if (m.ttl === 'once' && m.url) viewOnce(m); } }, m.ttl === 'once' ? 'Tap to view once' : `Load it (${(m.size / 1048576).toFixed(1)} MB)`); else return h('div.dim', {}, 'View-once file'); } else queueMicrotask(() => fetchFile(m));
+    }
+    return h('div.dim', {}, 'Loading...');
+  }
   if (m.mime && !m.url) return h('div.dim', {}, `Receiving... ${m.got || 0}%`);
   if (m.ttl === 'once') return them ? h('button', { onclick: () => viewOnce(m) }, 'Tap to view once') : h('div.dim', {}, m.mime ? 'View-once file' : 'View-once message');
   if (m.mime) {
@@ -682,7 +813,7 @@ function dodge(m) {
     if (n < 6) toast(DODGES[n]); else yes();
     n++;
   };
-  const yes = () => { m.yes = true; send({ t: 'cuteyes', id: m.id }); drawMsg(m.id); };
+  const yes = () => { m.yes = true; if (R.cloud) keepIt(`yes:${m.id}`, { y: 1 }, secs(m), true); else send({ t: 'cuteyes', id: m.id }); drawMsg(m.id); };
   no.addEventListener('pointerdown', run);
   no.addEventListener('keydown', (e) => { if (['Enter', ' '].includes(e.key)) run(e); });
   return h('div.dodge', {}, h('button.primary', { onclick: yes }, 'Yes'), no);
@@ -695,7 +826,7 @@ function drawMsg(id) {
   const node = h(`div.msg${sys ? '.sys' : m.me ? '.me' : ''}${m.kind === 'sticker' ? '.bare' : ''}${['card', 'sealed', 'cute'].includes(m.kind) ? '.special' : ''}${jumbo(m) ? '.jumbo' : ''}${m.fx ? `.fx-${m.fx}` : ''}`, {},
     m.reply && !sys && h('div.ref', {}, m.reply), sys ? h('div', {}, m.text) : bodyOf(m),
     (m.react || m.theirReact) && h('div.react', {}, [...new Set([m.react, m.theirReact].filter(Boolean))].map((e) => h('span', {}, e)), m.react && m.react === m.theirReact && h('small', {}, '2')),
-    !sys && h('div.meta', {}, h('span.left', { title: 'Time until it disappears' }, left(m)), m.me && h('span', {}, m.acked ? 'delivered' : 'waiting'), m.edited && h('span', {}, 'edited'),
+    !sys && h('div.meta', {}, h('span.left', { title: 'Time until it disappears' }, left(m)), m.me && h('span.tick', {}, tick(m)), m.edited && h('span', {}, 'edited'),
       m.me && !m.mime && h('button.plain.quick', { onclick: () => unsend(m) }, 'Unsend'), editable(m) && h('button.plain.quick', { onclick: () => editMsg(m) }, 'Edit'), h('button.plain.add', { 'aria-label': 'React', onclick: () => reactBar(m) }, '☺'), h('button.plain', { 'aria-label': 'Message options', onclick: () => options(m) }, '•••')));
   if (!sys) gestures(node, m);
   const old = R.nodes.get(id);
@@ -705,7 +836,7 @@ function drawMsg(id) {
 const QUICK = ['🔥', '😈', '💋', '🥵', '😂', '❤️'];
 function react(m, e) {
   m.react = m.react === e ? '' : e;
-  send({ t: 'react', id: m.id, e: m.react });
+  if (R.cloud) keepIt(`r:${m.id}`, { e: m.react }, secs(m), !!m.react); else send({ t: 'react', id: m.id, e: m.react });
   drawMsg(m.id);
   if (['💋', '🔥', '😈'].includes(m.react)) { const b = R.nodes.get(m.id).getBoundingClientRect(); shower(b.left + b.width / 2, b.top, 12); }
 }
@@ -769,14 +900,14 @@ async function attach(f) {
       if (!blob) throw 0;
     } catch { return toast('This browser cannot open that photo'); }
   }
-  if (blob.size > MAX_FILE) return toast('Too big. Keep it under 30 MB.');
   if (!R) return;
+  if (blob.size > (R.cloud ? MAX_SAVED : MAX_FILE)) return toast(`Too big. Keep it under ${R.cloud ? 15 : 30} MB.`);
   if (kind !== 'image') return post({ kind: 'file', text: '', ttl: R.ttl }, blob);
   const url = URL.createObjectURL(blob);
   const go = (label, cls, extra) => h(`button${cls}`, { onclick: () => { dismiss(); post({ kind: 'file', text: '', ttl: R.ttl, ...extra }, blob); } }, label);
   sheet(h('h2', {}, 'Send this photo?'), h('img.media', { src: url, alt: 'Your photo' }), h('p', {}),
     h('div.menu', {}, go('Send', '.primary'), R.ttl !== 'once' && go('Make them scratch it', '', { scratch: true }), R.ttl !== 'once' && go('View once', '', { ttl: 'once' })), closeBtn('Cancel'));
-  onModalClose = () => URL.revokeObjectURL(url);
+  whenClosed(() => URL.revokeObjectURL(url));
 }
 // A foil layer they rub away. The picture opens fully once about half is gone.
 function foil(m) {
@@ -835,6 +966,11 @@ function setPrefs(m) {
   drawHead(); drawPlay();
 }
 function receive(m) {
+  if (R.cloud) {
+    // Saved things come only from the database; the direct link carries what happens live.
+    if (m.t === 'poke') return void R.sync.pull();
+    if (!['typing', 'tot', 'totvote', 'totshow', 'call', 'guess', 'owe', 'm1', 'm2', 'spin', 'touch'].includes(m.t)) return;
+  }
   if (R.games.receive(m)) return;
   const mine = R.msgs.get(m.id);
   switch (m.t) {
@@ -876,13 +1012,19 @@ function receive(m) {
     case 'bye': burn(); R.call.end(null, false); R.games.forget(); R.peer.done = false; R.peer.answers = null; drawSlam(); toast(`${R.peer.name} left and burned the chat`); break;
   }
 }
-function incoming(x) {
+// Only known kinds, sizes and names get through, whoever sent them.
+function clean(x) {
   const m = { id: str(x.id, 40), kind: ['text', 'file', 'card', 'sealed', 'cute', 'sticker', 'sys'].includes(x.kind) ? x.kind : 'text', text: str(x.text), reply: str(x.reply, 800),
     ttl: Object.hasOwn(TTL, x.ttl) ? x.ttl : 'h1', type: ['truth', 'dare', 'flirt'].includes(x.type) ? x.type : '', level: lvl(x.level), fx: x.fx && Object.hasOwn(EFFECTS, x.fx) ? x.fx : '', me: false, at: Date.now() };
-  if (!m.id || (m.kind === 'sticker' && !Object.hasOwn(STICKERS, m.text))) return;
+  if (!m.id || (m.kind === 'sticker' && !Object.hasOwn(STICKERS, m.text))) return null;
+  if (m.kind === 'file' && (!/^(image\/(jpeg|png|webp|gif)|video\/[\w.+-]+|audio\/[\w.+-]+)$/.test(x.mime) || !(x.size > 0 && x.size <= MAX_FILE))) return null;
+  return m;
+}
+function incoming(x) {
+  const m = clean(x);
+  if (!m) return;
   if (R.seen.has(m.id)) return send({ t: 'ack', id: m.id });
   if (m.kind === 'file') {
-    if (!/^(image\/(jpeg|png|webp|gif)|video\/[\w.+-]+|audio\/[\w.+-]+)$/.test(x.mime) || !(x.size > 0 && x.size <= MAX_FILE)) return;
     m.mime = x.mime; m.scratch = x.scratch === true;
     R.inbound.set(m.id, { size: x.size, parts: [], got: 0 });
     if (R.msgs.has(m.id)) return; // a resend after a dropped connection
@@ -951,21 +1093,41 @@ function studio(v) {
 
 // ---------- start ----------
 function route(first) {
+  const at = /^#@([a-z][a-z0-9_]{2,19})$/.exec(location.hash.toLowerCase());
+  if (at && R?.person?.username === at[1]) return;
   if (R) closeRoom();
+  social.closeView();
   if (location.hash === '#studio') return studioGate();
   let saved = null;
   try { saved = JSON.parse(sessionStorage.getItem(SESSION)); } catch { /* ignore */ }
   const inv = location.hash.startsWith('#r=') ? readInvite() : null;
-  if (saved && (!inv || inv.room === saved.room)) return enter(saved);
+  if (saved && !at && (!inv || inv.room === saved.room)) return enter(saved);
   const known = inv && friends.find(inv.room);
   if (known) return enter(friends.entry(known));
   if (inv) return gate(inv);
-  // Opening the app goes straight to the last friend, like any chat app.
+  if (location.hash !== '#quick' && !location.hash.startsWith('#r=')) {
+    if (!cloud.me) { setTheme(theme()); return social.welcome(!!at); }
+    const page = { '#find': social.find, '#me': social.mine, '#admin': social.admin }[location.hash];
+    return at ? social.open(at[1]) : (page || social.chats)();
+  }
+  // Without an account: straight to the last saved person.
   const [latest] = friends.all();
-  if (first === true && latest && !location.hash) return enter(friends.entry(latest));
+  if (first === true && latest && location.hash === '#quick') return enter(friends.entry(latest));
   home();
   if (location.hash.startsWith('#r=')) toast('That invite link is broken. Ask for a new one.');
 }
 addEventListener('hashchange', () => route());
-addEventListener('beforeunload', (e) => { if (R?.msgs.size) e.preventDefault(); });
+addEventListener('beforeunload', (e) => { if (R?.cloud ? R.sync.pending() : R?.msgs.size) e.preventDefault(); });
+const social = createSocial({ app, hero, secret: holdForStudio, openChat: openPerson, pickTheme, bellBtn, installBtn, oldRooms: () => savedRooms('Your saved rooms'), inRoom: () => R?.person?.username,
+  go: (u) => { const want = u ? `#@${u}` : ''; if (location.hash === want) route(); else location.hash = want; }, land: () => route(),
+  onPeople: (list) => {
+    if (!R?.person) return;
+    const p = list.find((x) => x.username === R.person.username);
+    if (!p?.friends) { const n = R.peer.name; location.hash = ''; return toast(`${n} is no longer connected with you`); }
+    const was = JSON.stringify([R.person.mine, R.person.note, R.person.bio, R.person.look]);
+    R.person = p; R.peer.name = nameOf(p); drawHead();
+    if (was !== JSON.stringify([p.mine, p.note, p.bio, p.look])) drawUs();
+  } });
+cloud.whenSignedOut(async () => { if (!cloud.me) return; await cloud.logout(false); social.reset(); clearHash(); route(); toast('You were logged out'); });
+if (await cloud.resume()) { setTheme(localStorage.getItem('dark.look') || theme()); if (bell.allowed()) cloud.registerDevice(); }
 route(true);

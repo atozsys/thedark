@@ -7,9 +7,10 @@ export const GAMES = {
   spin: ['bottle', 'Spin the bottle'], touch: ['rings', 'Touch together'], owe: ['cuffs', 'I owe you'],
 };
 
-export function createGames({ h, me, peerName, live, send, post, toast, shower, playable, pick, str, rid, tell, talk, room, still }) {
+export function createGames({ h, me, peerName, live, send, post, toast, shower, playable, pick, str, rid, tell, talk, room, still, store = null }) {
   const them = me === 'h' ? 'g' : 'h';
   const box = Object.fromEntries(Object.keys(GAMES).map((k) => [k, h('div')]));
+  const here = () => !!store || live(); // with an account, the other half can come later
   const need = () => !live() && h('p.dim', {}, `Needs ${peerName()} in the room.`);
   // Redraw, unless someone is typing in there.
   const draw = (k) => {
@@ -23,13 +24,14 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
   const push = (k) => {
     const d = get(k);
     if (d.mine == null) return;
+    if (store) { if (!d.saved) { d.saved = true; store(`seal:${k}`, d.mine, 14 * 86400); } return; }
     send({ t: 'duo', k, s: 'ready' });
     if (d.ready) send({ t: 'duo', k, s: 'show', v: d.mine });
   };
   const gameOf = (k) => (k.startsWith('day:') ? 'daily' : 'guess');
   function onDuo(m) {
     const k = str(m.k, 60);
-    if (!/^(day:\d{1,6}|g:[a-z0-9]{6,40})$/.test(k) || (!duo.has(k) && duo.size > 60)) return;
+    if (!/^(day:\d{1,6}|g:[a-z0-9]{6,40})$/.test(k) || (!duo.has(k) && duo.size > 400)) return;
     const d = get(k);
     if (m.s === 'ready') {
       const news = !d.ready;
@@ -68,13 +70,14 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
     wins.of++; wins.me += g === ta; wins.them += tg === a;
   }
   function startGuess() {
-    const all = playable(GUESSES), p = pick(all.filter((x) => x.q !== round?.q)) || all[0];
+    const all = playable(GUESSES); if (!all.length) return toast('Nothing left with these boundaries');
+    const p = pick(all.filter((x) => x.q !== round?.q)) || all[0];
     round = { id: rid(), i: GUESSES.indexOf(p), ...p }; answer = null;
-    send({ t: 'guess', id: round.id, i: round.i }); draw('guess');
+    send({ t: 'guess', id: round.id, i: round.i }); store?.('round', { id: round.id, i: round.i }); draw('guess');
   }
   function guess() {
-    const start = (label) => h('button.primary', { disabled: !live(), onclick: startGuess }, label);
-    if (!round) return [h('p.dim', {}, 'Answer for yourself, then guess what they picked.'), need(), start('Start a round')];
+    const start = (label) => h('button.primary', { disabled: !here(), onclick: startGuess }, label);
+    if (!round) return [h('p.dim', {}, 'Answer for yourself, then guess what they picked.'), !here() && need(), start('Start a round')];
     const d = get(`g:${round.id}`), done = d.mine != null;
     if (done && d.theirs != null) {
       const o = round.options, [a, g] = d.mine, [ta, tg] = d.theirs;
@@ -178,15 +181,15 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
 
   // ---- I owe you ----
   const owes = new Map(); // id -> { id, who, text, s: asked | ok | gone, v }
-  const save = (x, patch) => { Object.assign(x, patch); x.v++; owes.set(x.id, x); send({ t: 'owe', x: { ...x } }); draw('owe'); };
+  const save = (x, patch) => { Object.assign(x, patch); x.v++; owes.set(x.id, x); send({ t: 'owe', x: { ...x } }); store?.(`o:${x.id}`, { ...x }); draw('owe'); };
   function add(who, text) { const x = { id: rid(), who, text: str(text, 200), v: 0 }; save(x, { s: who === me ? 'ok' : 'asked' }); }
-  function onOwe(x) {
-    if (!x || (!owes.has(x.id) && owes.size > 100)) return;
+  function onOwe(x, own) {
+    if (!x || (!owes.has(x.id) && owes.size > 500)) return;
     const o = { id: str(x.id, 40), who: x.who === 'h' ? 'h' : 'g', text: str(x.text, 200), s: ['asked', 'ok', 'gone'].includes(x.s) ? x.s : 'asked', v: Math.trunc(Number(x.v)) || 0 };
     const old = owes.get(o.id);
     if (!o.id || !o.text || (old && old.v >= o.v)) return;
     if (old) { o.who = old.who; o.text = old.text; }
-    if (o.who === me && o.s === 'ok' && old?.s !== 'ok') o.s = 'asked'; // nobody can sign for you
+    if (!own && o.who === me && o.s === 'ok' && old?.s !== 'ok') o.s = 'asked'; // nobody can sign for you
     owes.set(o.id, o);
     if (!old && o.s !== 'gone') tell('owe', o.who === me ? `${peerName()} says you owe something` : `${peerName()} owes you something`);
     draw('owe');
@@ -202,7 +205,7 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
       h('form', { onsubmit: (e) => { e.preventDefault(); const v = t.value.trim(); if (!v) return; oweDraft = ''; t.value = ''; t.blur(); add(oweWho, v); } },
         h('div.row', {}, [[them, 'They owe me'], [me, 'I owe them']].map(([w, l]) => h('button', { type: 'button', className: oweWho === w ? 'on' : '', 'aria-pressed': String(oweWho === w), onclick: () => { oweWho = w; draw('owe'); } }, l))),
         h('div.row.gap', {}, h('div.grow', {}, t), h('button.primary', {}, 'Add'))),
-      h('p.small.dim', {}, 'The list lasts as long as the room is open. Screenshot anything worth a coffee.')];
+      h('p.small.dim', {}, store ? 'Kept until it is paid.' : 'The list lasts as long as the room is open. Screenshot anything worth a coffee.')];
   }
 
   const views = { daily, match, guess, spin, touch, owe };
@@ -213,12 +216,29 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
     // After a (re)connection, offer whatever the other phone may have missed.
     sync() {
       for (const k of duo.keys()) push(k);
+      if (store) { if (sealed) { send({ t: 'm1', list: sealed.list }); give(); } return; }
       if (round && get(`g:${round.id}`).theirs == null) send({ t: 'guess', id: round.id, i: round.i });
       if (sealed) { send({ t: 'm1', list: sealed.list }); give(); }
       for (const x of owes.values()) send({ t: 'owe', x });
     },
     // Someone new sat down (or they left): forget what belonged to the previous guest.
     forget() { duo.clear(); round = null; owes.clear(); ticks.clear(); sealed = theirList = relocked = backTwice = found = spinState = null; wins.me = wins.them = wins.of = 0; Object.keys(views).forEach(draw); },
+    // One saved row, on opening the chat or when it changes.
+    restore(id, body, data, own) {
+      if (id.startsWith('seal:')) {
+        const k = id.slice(5, -2);
+        if (!/^(day:\d{1,6}|g:[a-z0-9]{6,40})$/.test(k) || body === null) return;
+        const d = get(k);
+        if (own) { if (d.mine == null && typeof data === 'string') { d.mine = data; d.saved = true; draw(gameOf(k)); } } else {
+          if (!d.ready) onDuo({ k, s: 'ready' });
+          if (data != null) onDuo({ k, s: 'show', v: data });
+        }
+      } else if (id.startsWith('round:')) {
+        const g = Number.isInteger(data?.i) && GUESSES[data.i], x = str(data?.id, 40);
+        if (!g || x === round?.id || !/^[a-z0-9]{6,40}$/.test(x) || !playable([{ topics: [], ...g }]).length) return;
+        round = { id: x, i: data.i, ...g }; answer = null; if (!own) tell('guess', `${peerName()} started Guess my answer`); draw('guess');
+      } else if (id.startsWith('o:')) onOwe(data, own);
+    },
     stop() { clearInterval(beat); clearTimeout(spinTimer); },
     receive(m) {
       switch (m.t) {

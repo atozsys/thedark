@@ -19,6 +19,15 @@ Known limits: a direct connection can reveal each person's IP address to the oth
 
 Run locally with `python3 -m http.server` and open `http://localhost:8000`.
 
-## Database (not connected yet)
+## Accounts and storage
 
-`database/thedark.sql` creates the `thedark_*` tables and functions in a Supabase project. The page does not use them until it is given that project's URL and public key. Bodies are meant to be encrypted on the phone first.
+Sign-in is a username and password, with no email or phone. `database/thedark.sql` creates everything it needs in a Supabase project, and only under names starting with `thedark_`. The project address and public key are in `js/cloud.js`.
+
+- The phones encrypt messages, files, slambook pages, game answers and labels before saving them (`js/cloud.js`). Each pair of friends shares a key that only their two accounts can work out. Usernames, names, bios, friend lists and times are readable in the database.
+- The password never leaves the phone. It also locks the account's private key, so a forgotten password cannot be reset.
+- Tables cannot be reached with the public key. Everything goes through functions that check a sign-in token or the chat's secret.
+- `js/sync.js` polls for changes. When both phones are connected directly, new messages show at once.
+- `supabase/functions/thedark-push` rings a phone when the app is closed. The push is empty. Deploy it with JWT verification off.
+- Make someone admin in the SQL Editor: `select public.thedark_make_admin('username');`. Admins see accounts and reports, not chats.
+
+Rooms opened at `#quick` still work without an account and are never saved.

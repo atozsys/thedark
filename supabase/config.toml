@@ -1,0 +1,3 @@
+# The function checks the person's own sign-in token itself.
+[functions.thedark-push]
+verify_jwt = false
