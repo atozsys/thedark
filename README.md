@@ -1,0 +1,13 @@
+# Secret Slambook
+
+A two-person flirting room: slambook, card games and disappearing chat. Plain HTML, CSS and JavaScript with no build step.
+
+- **No database.** The two browsers connect directly (WebRTC). The public PeerJS broker only introduces them. If a direct path is not possible, encrypted traffic passes through a PeerJS relay.
+- **Both people need the page open.** Messages sent while the other is away wait in the sender's tab. Closing the tab ends that side of the chat.
+- **Two seats per room**, protected by a PIN.
+- **Studio:** add `#studio` to the address. It holds saved rooms, custom questions and cards, and a prefilled slambook page, encrypted on that device only. It does not contain chats.
+- Words and cards are in `js/decks.js`.
+
+Known limits: a direct connection can reveal each person's IP address to the other, and nothing can prevent screenshots.
+
+Run locally with `python3 -m http.server` and open `http://localhost:8000`.
