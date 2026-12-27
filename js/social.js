@@ -13,6 +13,7 @@ const ago = (s) => (s == null ? '' : s < 60 ? 'now' : s < 3600 ? `${Math.floor(s
 const USER = /^[a-z][a-z0-9_]{2,19}$/;
 
 export function createSocial({ app, go, land, hero, secret, openChat, pickTheme, bellBtn, installBtn, oldRooms, inRoom, onPeople }) {
+  const found = new Map(); // people from the last searches, so opening one is instant
   let list = [], news = new Map(), loaded = false, trouble = null, view = null, timer, busy = false;
   const link = () => `${location.href.split('#')[0]}#@${cloud.me.username}`;
   const try_ = async (f) => { try { return await f(); } catch (e) { toast(cloud.says(e)); return undefined; } };
@@ -45,7 +46,7 @@ export function createSocial({ app, go, land, hero, secret, openChat, pickTheme,
   }
 
   // ---------- data ----------
-  function reset() { turn = 0; clearTimeout(timer); list = []; news = new Map(); loaded = false; trouble = null; }
+  function reset() { turn = 0; found.clear(); clearTimeout(timer); list = []; news = new Map(); loaded = false; trouble = null; }
   async function refresh() {
     if (!cloud.me || busy) return;
     busy = true;
@@ -126,6 +127,7 @@ export function createSocial({ app, go, land, hero, secret, openChat, pickTheme,
       try {
         const r = await cloud.find(q);
         if (mine !== n) return;
+        for (const p of r) found.set(p.username, p);
         out.replaceChildren(...(r.length ? r.map((p) => { const k = person(p.username) || { ...p, mine: {} }; return line(k, h('span.bond', {}, k.friends ? 'Friend' : k.asked_me ? 'Wants to connect' : 'asked_me' in k ? 'Asked' : 'Connect'), () => go(p.username)); }) : [h('p', {}, 'Nobody by that name. Check the spelling, or send them your link.')]));
       } catch (e) { if (mine === n) out.replaceChildren(h('p.err', {}, cloud.says(e))); }
     };
@@ -184,7 +186,8 @@ export function createSocial({ app, go, land, hero, secret, openChat, pickTheme,
     let p = person(u);
     if (p?.friends && p.swapped) return warned(p);
     if (p?.friends) return openChat(p, news.get(u)?.unread || 0);
-    if (!p) { const r = await try_(() => cloud.find(u)); if (location.hash.toLowerCase() !== `#@${u}`) return; p = r?.find((x) => x.username === u); if (p) p = { ...p, mine: {}, note: {} }; }
+    if (!p && found.has(u)) p = { ...found.get(u), mine: {}, note: {} };
+    if (!p) { frame('wait', 'One moment'); const r = await try_(() => cloud.find(u)); if (location.hash.toLowerCase() !== `#@${u}`) return; p = r?.find((x) => x.username === u); if (p) p = { ...p, mine: {}, note: {} }; }
     if (!p) return frame('gone', 'Nobody here', h('p', {}, `There is no @${u} you can open.`), h('button.primary', { onclick: () => { location.hash = 'find'; } }, 'Find people'));
     const paint = () => {
       const now = person(u); if (now?.friends) { redrawPerson = null; return go(u); }

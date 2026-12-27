@@ -201,8 +201,16 @@ const ORDER = (r) => (r.id.startsWith('p:') ? 0 : r.id.startsWith('m:') ? 1 : r.
 function fromCloud(rows, first) {
   const list = first ? [...rows].sort((a, b) => ORDER(a) - ORDER(b) || (ORDER(a) === 1 ? b.age_s - a.age_s || (a.data?.at || 0) - (b.data?.at || 0) : a.seq - b.seq)) : [...rows].sort((a, b) => ORDER(a) - ORDER(b) || a.seq - b.seq);
   R.loading = first;
-  if (first) R.ui.log.replaceChildren();
+  // Anything written while the history was still loading goes after it.
+  const early = first ? [...R.msgs.values()] : [];
+  if (first) { R.ui.log.replaceChildren(); R.nodes.clear(); R.msgs.clear(); }
   for (const r of list) try { fromRow(r); } catch (e) { console.warn('ignored a bad row', e); }
+  for (const m of early) {
+    const saved = R.msgs.get(m.id);
+    if (saved) Object.assign(m, { seq: saved.seq, acked: true, theirReact: saved.theirReact });
+    if (R.dels.has(m.id)) continue;
+    R.msgs.set(m.id, m); drawMsg(m.id);
+  }
   R.loading = false;
   if (!first) { seen(); return; }
   R.ready = true;
