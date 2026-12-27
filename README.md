@@ -18,3 +18,7 @@ A two-person flirting room: slambook, card games and disappearing chat. Plain HT
 Known limits: a direct connection can reveal each person's IP address to the other, and nothing can prevent screenshots.
 
 Run locally with `python3 -m http.server` and open `http://localhost:8000`.
+
+## Database (not connected yet)
+
+`database/thedark.sql` creates the `thedark_*` tables and functions in a Supabase project. The page does not use them until it is given that project's URL and public key. Bodies are meant to be encrypted on the phone first.
