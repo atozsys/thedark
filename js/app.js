@@ -1,5 +1,7 @@
 import { Link, rid } from './net.js';
 import * as vault from './vault.js';
+import { createGames, GAMES } from './games.js';
+import { createCall } from './call.js';
 import { shower, setStill, isStill, repaint } from './fx.js';
 import { LEVELS, TOPICS, QUESTIONS, ROASTS, CARDS, PAIRS, MATCH, CLASH, METER, DODGES, STICKERS, EMOJI } from './decks.js';
 
@@ -149,8 +151,9 @@ function enter(o) {
     on: {
       status: (s) => { R.live = s === 'live'; R.state = s; drawHead(); drawPlay(); },
       ready: ({ newPeer }) => {
-        if (newPeer) { R.out.clear(); R.dels.clear(); R.edits.clear(); R.burn = false; R.peer.done = false; R.peer.answers = null; R.tot = null; }
-        hello();
+        if (newPeer) { R.out.clear(); R.dels.clear(); R.edits.clear(); R.burn = false; R.peer.done = false; R.peer.answers = null; R.tot = null; R.games.forget(); }
+        R.call.end(null, false);
+        hello(); R.games.sync();
         if (R.burn) { R.burn = false; send({ t: 'burn' }); }
         for (const id of R.dels) send({ t: 'del', id });
         R.dels.clear();
@@ -167,6 +170,7 @@ function enter(o) {
       },
     },
   });
+  R.call = createCall({ h, link: R.link, send, live: () => R?.live, name: () => R?.peer.name, toast, shell: app });
   R.link.start();
   R.sweep = setInterval(sweep, 1000);
   if (o.role === 'host' && o.fresh) invite();
@@ -188,6 +192,7 @@ function closeRoom() {
   if (!R) return;
   clearInterval(R.sweep);
   R.rec?.stop(true);
+  R.call.end(null, false); R.games.stop();
   for (const m of R.msgs.values()) if (m.url) URL.revokeObjectURL(m.url);
   R.link.stop();
   if (modal.open) dismiss();
@@ -219,7 +224,7 @@ function buildRoom() {
   };
   R.ui.tabs.lastChild.append(R.ui.badge);
   app.replaceChildren(h('div.room', {},
-    h('header.head', {}, R.ui.who, R.ui.level, h('button', { onclick: menu }, 'Menu')),
+    h('header.head', {}, R.ui.who, h('button', { 'aria-label': 'Call', onclick: askCall }, '📞'), R.ui.level, h('button', { onclick: menu }, 'Menu')),
     h('div.body', {}, R.ui.slam, R.ui.play, R.ui.chat), R.ui.tabs));
   buildChat(); buildPlay(); drawHead(); drawSlam(); drawPlay(); show('slam');
 }
@@ -230,6 +235,7 @@ function show(id) {
     R.ui.tabs.querySelector(`.t-${p}`).setAttribute('aria-selected', p === id);
   }
   const pane = R.ui[id]; pane.classList.remove('enter'); void pane.offsetWidth; pane.classList.add('enter');
+  if (id === 'play' && R.game) R.ui.tiles[R.game].classList.remove('ping');
   if (id === 'chat') { R.unread = 0; R.ui.badge.hidden = true; R.ui.log.scrollTop = 1e9; }
 }
 const chatVisible = () => !document.hidden && (R.tab === 'chat' || matchMedia('(min-width:900px)').matches);
@@ -248,6 +254,10 @@ function menu() {
     installBtn(),
     go('Burn the chat on both phones', askBurn), go('Leave room', leave)),
   h('p.small.dim', {}, 'Only two people fit in a room. Timers cannot stop a screenshot.'), closeBtn());
+}
+function askCall() {
+  sheet(h('h2', {}, `Call ${R.peer.name}?`), h('p.dim', {}, 'It rings on their phone. They choose whether to answer, and with what.'),
+    h('div.menu', {}, h('button.primary', { onclick: () => { dismiss(); R.call.start(true); } }, 'Video call'), h('button', { onclick: () => { dismiss(); R.call.start(false); } }, 'Voice call')), closeBtn('Not now'));
 }
 function boundaries() {
   const draft = { level: R.level, block: new Set(R.block) };
@@ -363,13 +373,33 @@ function buildPlay() {
   const sealed = h('input', { maxLength: 300, placeholder: 'Ask what you keep not asking', 'aria-label': 'Sealed question' });
   Object.assign(R.ui, { deck: h('p.dim'), draft: h('div'), table: h('div.table'), tot: h('div'),
     tickets: h('div.draw', {}, Object.entries(TICKETS).map(([t, art]) => h('button', { 'data-type': t, onclick: () => drawCard(t) }, h(`span.art.${art}`), t[0].toUpperCase() + t.slice(1)))) });
-  R.ui.play.replaceChildren(
-    h('div.block', {}, h('h2', {}, 'Truth, dare or flirt'), R.ui.deck, R.ui.tickets, R.ui.draft, R.ui.table),
-    h('div.block', {}, h('h2', {}, 'This or that'), R.ui.tot),
-    h('div.block', {}, h('h2', {}, 'Sealed question'), h('p.dim', {}, 'They have to break the seal to read it.'),
-      h('form.row', { onsubmit: (e) => { e.preventDefault(); const v = sealed.value.trim(); if (v) { post({ kind: 'sealed', text: v }); sealed.value = ''; toast('Sealed and sent'); } } }, h('div.grow', {}, sealed), h('button.primary', {}, 'Seal and send'))),
-    h('div.block', {}, h('h2', {}, 'Am I cute?'), h('p.dim', {}, 'A fair, unbiased question. The No button may be shy.'), h('button', { onclick: () => { post({ kind: 'cute', text: 'Do you think I am cute?' }); toast('Asked. Now act casual.'); } }, 'Ask them')),
-    h('div.block', {}, h('h2', {}, 'Chemistry scanner'), h('p.dim', {}, 'Hold your thumb down. Extremely scientific.'), scanner()));
+  R.games = createGames({ h, me: R.o.role === 'host' ? 'h' : 'g', peerName: () => R.peer.name, live: () => R.live, send: (m) => !!R.link && send(m), post, toast, shower, playable, pick, str, rid,
+    tell: tellGame, talk: (text) => { setReply({ text }); show('chat'); R.ui.input.focus(); }, room: R.o.room, still: isStill });
+  const extra = {
+    tot: ['dice', 'This or that', R.ui.tot],
+    sealed: ['envelope', 'Sealed question', h('div', {}, h('p.dim', {}, 'They have to break the seal to read it.'),
+      h('form.row', { onsubmit: (e) => { e.preventDefault(); const v = sealed.value.trim(); if (v) { post({ kind: 'sealed', text: v }); sealed.value = ''; toast('Sealed and sent'); } } }, h('div.grow', {}, sealed), h('button.primary', {}, 'Seal and send')))],
+    cute: ['chilli', 'Am I cute?', h('div', {}, h('p.dim', {}, 'A fair, unbiased question. The No button may be shy.'), h('button.primary', { onclick: () => { post({ kind: 'cute', text: 'Do you think I am cute?' }); toast('Asked. Now act casual.'); } }, 'Ask them'))],
+    scan: ['rose', 'Chemistry scanner', h('div', {}, h('p.dim', {}, 'Hold your thumb down. Extremely scientific.'), scanner())],
+  };
+  const all = { ...Object.fromEntries(Object.entries(GAMES).map(([k, [art, name]]) => [k, [art, name, R.games.box[k]]])), ...extra };
+  R.ui.tiles = Object.fromEntries(Object.entries(all).map(([k, [art, name]]) => [k, h('button.tile', { onclick: () => openGame(k) }, h(`span.art.${art}`), h('span', {}, name))]));
+  R.ui.views = Object.fromEntries(Object.entries(all).map(([k, [, name, body]]) => [k, h('div.game', { hidden: true }, h('button.plain.back', { onclick: () => openGame(null) }, '← All games'), h('h1', {}, name), body)]));
+  R.ui.lobby = h('div', {}, h('h2', {}, 'Truth, dare or flirt'), R.ui.deck, R.ui.tickets, R.ui.draft, R.ui.table, h('h2.more', {}, 'More trouble'), h('div.tiles', {}, Object.values(R.ui.tiles)));
+  R.ui.play.replaceChildren(R.ui.lobby, ...Object.values(R.ui.views));
+}
+function openGame(k) {
+  R.game = k;
+  R.ui.lobby.hidden = !!k;
+  for (const [id, v] of Object.entries(R.ui.views)) v.hidden = id !== k;
+  if (k) R.ui.tiles[k].classList.remove('ping');
+  R.ui.play.scrollTop = 0;
+}
+// Something happened in a game they are not looking at: mark its tile and say so.
+function tellGame(k, text) {
+  if (!R || (R.tab === 'play' && R.game === k)) return;
+  if (!R.ui.tiles[k].classList.contains('ping')) toast(text);
+  R.ui.tiles[k].classList.add('ping');
 }
 function drawPlay() {
   if (!R) return;
@@ -377,6 +407,7 @@ function drawPlay() {
   if (R.draft && !R.ui.draft.contains(document.activeElement)) drawDraft();
   drawTable();
   R.ui.tot.replaceChildren(drawTot());
+  R.games.draw();
 }
 function scanner() {
   let t;
@@ -478,8 +509,8 @@ async function pump() {
       if (R !== room || !room.live) break;
       if (m.sending || !room.out.has(m.id)) continue;
       m.sending = true;
-      const { id, kind, text, ttl, reply, type, level, mime, size } = m;
-      send({ t: 'msg', m: JSON.stringify({ id, kind, text, ttl, reply, type, level, mime, size }) });
+      const { id, kind, text, ttl, reply, type, level, mime, size, scratch } = m;
+      send({ t: 'msg', m: JSON.stringify({ id, kind, text, ttl, reply, type, level, mime, size, scratch }) });
       if (m.blob && !(await room.link.sendFile(id, m.blob))) { m.sending = false; if (room.live) room.again = true; }
     }
   } while (R === room && room.again && room.live);
@@ -554,6 +585,7 @@ function bodyOf(m) {
   if (m.mime && !m.url) return h('div.dim', {}, `Receiving... ${m.got || 0}%`);
   if (m.ttl === 'once') return them ? h('button', { onclick: () => viewOnce(m) }, 'Tap to view once') : h('div.dim', {}, m.mime ? 'View-once file' : 'View-once message');
   if (m.mime) {
+    if (m.scratch && !m.me && !m.clear && m.mime.startsWith('image/')) return (m.foil ||= foil(m));
     const el = mediaEl(m);
     if (m.mime.startsWith('audio/') || m.clear) return el;
     el.controls = false;
@@ -627,7 +659,39 @@ async function attach(f) {
     } catch { return toast('This browser cannot open that photo'); }
   }
   if (blob.size > MAX_FILE) return toast('Too big. Keep it under 30 MB.');
-  if (R) post({ kind: 'file', text: '', ttl: R.ttl }, blob);
+  if (!R) return;
+  if (kind !== 'image') return post({ kind: 'file', text: '', ttl: R.ttl }, blob);
+  const url = URL.createObjectURL(blob);
+  const go = (label, cls, extra) => h(`button${cls}`, { onclick: () => { dismiss(); post({ kind: 'file', text: '', ttl: R.ttl, ...extra }, blob); } }, label);
+  sheet(h('h2', {}, 'Send this photo?'), h('img.media', { src: url, alt: 'Your photo' }), h('p', {}),
+    h('div.menu', {}, go('Send', '.primary'), R.ttl !== 'once' && go('Make them scratch it', '', { scratch: true }), R.ttl !== 'once' && go('View once', '', { ttl: 'once' })), closeBtn('Cancel'));
+  onModalClose = () => URL.revokeObjectURL(url);
+}
+// A foil layer they rub away. The picture opens fully once about half is gone.
+function foil(m) {
+  const img = mediaEl(m), cv = h('canvas', { width: 300, height: 300, 'aria-hidden': 'true' }), g = cv.getContext('2d', { willReadFrequently: true });
+  let tall = 300;
+  const coat = () => { // cut the foil to the photo's own shape so nothing looks stretched
+    tall = cv.height = Math.round(300 * Math.min(3, (img.naturalHeight / img.naturalWidth) || 1));
+    const paint = g.createLinearGradient(0, 0, 300, tall);
+    [['#f7c59f', 0], ['#c9506d', 0.35], ['#ffd9c2', 0.55], ['#8e2747', 1]].forEach(([c, p]) => paint.addColorStop(p, c));
+    g.fillStyle = paint; g.fillRect(0, 0, 300, tall);
+    g.fillStyle = '#4a0d22'; g.font = '700 26px Nunito, sans-serif'; g.textAlign = 'center'; g.fillText('Scratch me', 150, tall / 2 + 8);
+    g.globalCompositeOperation = 'destination-out'; g.lineWidth = 46; g.lineCap = g.lineJoin = 'round';
+  };
+  coat();
+  img.addEventListener('load', coat);
+  let last = null, n = 0;
+  const open = () => { if (m.clear) return; m.clear = true; m.foil = null; drawMsg(m.id); shower(); };
+  const rub = (e) => {
+    const r = cv.getBoundingClientRect(), p = [(e.clientX - r.left) / r.width * 300, (e.clientY - r.top) / r.height * tall];
+    g.beginPath(); g.moveTo(...(last || p)); g.lineTo(p[0] + 0.1, p[1]); g.stroke(); last = p;
+    if (++n % 8 === 0) { const d = g.getImageData(0, 0, 300, tall).data; let c = 0; for (let i = 3; i < d.length; i += 160) c += d[i] < 60; if (c / (d.length / 160) > 0.5) open(); }
+  };
+  cv.addEventListener('pointerdown', (e) => { try { cv.setPointerCapture(e.pointerId); } catch { /* fine without it */ } last = null; rub(e); });
+  cv.addEventListener('pointermove', (e) => { if (last) rub(e); });
+  for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, () => { last = null; });
+  return h('div', {}, h('div.foil', {}, img, cv), h('button.plain.quick', { onclick: open }, 'Just show me'));
 }
 async function record() {
   if (R.rec) return R.rec.stop();
@@ -660,6 +724,7 @@ function setPrefs(m) {
   drawHead(); drawPlay();
 }
 function receive(m) {
+  if (R.games.receive(m)) return;
   const mine = R.msgs.get(m.id);
   switch (m.t) {
     case 'hello':
@@ -688,13 +753,14 @@ function receive(m) {
     // Each person can change only their own words.
     case 'edit': if (mine && !mine.me && ['text', 'card', 'sealed'].includes(mine.kind) && mine.ttl !== 'once' && str(m.text)) { mine.text = str(m.text); mine.edited = true; drawMsg(m.id); drawTable(); } break;
     case 'cuteyes': if (mine?.kind === 'cute') { mine.yes = true; drawMsg(m.id); shower(); toast('They said yes. Of course they did.'); } break;
-    case 'tot': if (lvl(m.level) <= R.level) { R.tot = { id: str(m.id, 40), a: str(m.a, 80), b: str(m.b, 80) }; drawPlay(); if (R.tab !== 'play') toast(`${R.peer.name} started This or That`); } break;
+    case 'tot': if (lvl(m.level) <= R.level) { R.tot = { id: str(m.id, 40), a: str(m.a, 80), b: str(m.b, 80) }; drawPlay(); tellGame('tot', `${R.peer.name} started This or that`); } break;
     case 'totvote': if (R.tot?.id === m.id) { R.tot.voted = true; reveal(); drawPlay(); } break;
     case 'totshow': if (R.tot?.id === m.id && R.tot.mine != null && R.tot.theirs == null) {
       const g = R.tot, same = (g.theirs = m.c ? 1 : 0) === g.mine;
       g.line = pick(same ? MATCH : CLASH); R.score[0] += same; R.score[1]++; drawPlay();
     } break;
-    case 'bye': burn(); R.peer.done = false; R.peer.answers = null; drawSlam(); toast(`${R.peer.name} left and burned the chat`); break;
+    case 'call': if (m.s === 'ring' && modal.open && !R.viewing) dismiss(); R.call.receive(m); break;
+    case 'bye': burn(); R.call.end(null, false); R.games.forget(); R.peer.done = false; R.peer.answers = null; drawSlam(); toast(`${R.peer.name} left and burned the chat`); break;
   }
 }
 function incoming(x) {
@@ -704,7 +770,7 @@ function incoming(x) {
   if (R.seen.has(m.id)) return send({ t: 'ack', id: m.id });
   if (m.kind === 'file') {
     if (!/^(image\/(jpeg|png|webp|gif)|video\/[\w.+-]+|audio\/[\w.+-]+)$/.test(x.mime) || !(x.size > 0 && x.size <= MAX_FILE)) return;
-    m.mime = x.mime;
+    m.mime = x.mime; m.scratch = x.scratch === true;
     R.inbound.set(m.id, { size: x.size, parts: [], got: 0 });
     if (R.msgs.has(m.id)) return; // a resend after a dropped connection
     return add(m);

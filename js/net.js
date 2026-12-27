@@ -62,6 +62,8 @@ export class Link {
       if (this.role === 'guest') this.dial();
     });
     peer.on('connection', (c) => (this.role === 'host' ? this.greet(c) : c.close()));
+    // Calls are taken only from the person already let in with the PIN.
+    peer.on('call', (m) => { if (this.ready && this.conn?.peer === m.peer && this.on.call) this.on.call(m); else m.close(); });
     peer.on('error', (e) => {
       if (this.peer !== peer || this.stopped) return;
       if (e.type === 'peer-unavailable') { this.dialing = null; if (!this.ready) this.on.status('waiting'); return; }
@@ -175,6 +177,8 @@ export class Link {
     this.conn.send(m);
     return true;
   }
+
+  call(stream) { return this.ready && !this.peer.disconnected ? this.peer.call(this.conn.peer, stream) : null; }
 
   // Resolves false if the connection changed part-way; the caller resends later.
   async sendFile(id, blob) {

@@ -9,6 +9,8 @@ A two-person flirting room: slambook, card games and disappearing chat. Plain HT
 - **Home screen:** `manifest.webmanifest` lets phones install it as "The Dark". Holding the rose on the home page also opens the studio.
 - **Pictures** in `img/` were rendered for this project, so there is no third-party artwork.
 - **GIFs** picked from the phone are sent unchanged; photos are shrunk and lose hidden data such as location.
+- **Secret match** (`js/psi.js`) compares ticks without sending them in readable form. It assumes both people use this page unmodified.
+- **Calls** ring first; the camera and microphone start only after that person answers.
 - Words and cards are in `js/decks.js`.
 
 Known limits: a direct connection can reveal each person's IP address to the other, and nothing can prevent screenshots.

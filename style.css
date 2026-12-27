@@ -183,3 +183,29 @@ dialog[open] { animation: pop .28s ease-out; }
 
 .tools .plain { white-space: nowrap; }
 [data-theme=club] .pane.scroll .dim { color: #f0d3d2; }
+
+/* game tiles */
+.more { margin-top: 34px; } .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 8px; color: #fff4ea; border-color: #ffffff2e; background: linear-gradient(160deg, #a3264f, #45102c); box-shadow: 0 8px 18px #0005; }
+.tile:nth-child(5n+2) { background: linear-gradient(160deg, #7a2f9c, #2f0f49); } .tile:nth-child(5n+3) { background: linear-gradient(160deg, #1f7a78, #0a2f3c); } .tile:nth-child(5n+4) { background: linear-gradient(160deg, #b5611c, #4e2408); } .tile:nth-child(5n) { background: linear-gradient(160deg, #35509e, #151c4c); }
+.tile .art { width: 84px; height: 84px; transition: transform .3s; } .tile:hover .art { transform: scale(1.1) rotate(-5deg); }
+.art.candle { background-image: url(img/candle.webp); } .art.heart { background-image: url(img/heart.webp); } .art.devil { background-image: url(img/devil.webp); } .art.bottle { background-image: url(img/bottle.webp); } .art.rings { background-image: url(img/rings.webp); } .art.cuffs { background-image: url(img/cuffs.webp); } .art.envelope { background-image: url(img/envelope.webp); } .art.chilli { background-image: url(img/chilli.webp); }
+.tile.ping { outline: 3px solid var(--gold); outline-offset: 2px; } .tile.ping::after { content: 'New'; position: absolute; top: 8px; right: 8px; background: #ffc46b; color: #22060c; font-size: .75rem; padding: 1px 8px; border-radius: 99px; }
+.back { padding-left: 0; } .gap { margin-top: 10px; } .owed { margin-bottom: 24px; }
+.hits { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 1rem; } .hits span { font-family: var(--display); font-size: calc(1.15rem * var(--display-size)); background: var(--mine); border-radius: var(--round); padding: 8px 14px; }
+.ring { display: flex; flex-direction: column; align-items: center; gap: 6px; font-weight: 700; margin-bottom: 18px; }
+.ring .bottle { width: min(270px, 70vw); aspect-ratio: 1; background: url(img/bottle.webp) center / 88% no-repeat, radial-gradient(circle, #ffb45e3d, transparent 68%); transition: transform 3.6s cubic-bezier(.12, .7, .12, 1); }
+.pad { position: relative; height: min(420px, 52dvh); border-radius: var(--round); overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; border: 1px solid var(--line); background: radial-gradient(circle at 50% 50%, #8c1c3a88, #1c0a10cc); transition: background-color .4s, box-shadow .4s; margin-bottom: 12px; }
+.pad.together { box-shadow: 0 0 60px #ff3b6b, inset 0 0 90px #ff7a59; }
+.dot { position: absolute; width: 92px; height: 92px; margin: -46px 0 0 -46px; border-radius: 50%; opacity: 0; pointer-events: none; } .dot.mine { background: radial-gradient(circle, #ffd9a0, #ffb45e66 45%, transparent 70%); } .dot.theirs { background: radial-gradient(circle, #ff9db4, #ff3b6b88 45%, transparent 70%); transition: left .07s linear, top .07s linear; }
+.foil { position: relative; border-radius: var(--round); overflow: hidden; min-width: 200px; min-height: 160px; } .foil canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+dialog .media { max-height: 40vh; margin: 0 auto; }
+
+/* call */
+.call { position: fixed; inset: 0; z-index: 7; background: #1c0a10f2; color: #fbe9e4; display: flex; flex-direction: column; padding: 12px; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+.call .stage { flex: 1; min-height: 0; position: relative; display: grid; place-content: center; justify-items: center; text-align: center; border-radius: 14px; overflow: hidden; }
+.call .far { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; } .call .far.sound { opacity: 0; }
+.call .near { position: absolute; right: 12px; top: 12px; width: 104px; border-radius: 12px; transform: scaleX(-1); z-index: 1; box-shadow: 0 6px 18px #000a; }
+.call .art.rose { width: 190px; height: 180px; animation: beat 1s infinite alternate; } .call .row { justify-content: center; padding-top: 12px; } .call .row button:not(.primary) { background: #4a1a28; color: #fbe9e4; border-color: #7a3a4a; }
+.call.small { inset: auto 10px auto auto; top: 72px; width: 150px; height: 230px; border-radius: 14px; padding: 6px; box-shadow: 0 10px 30px #000a; } .call.small .art.rose { width: 80px; height: 74px; } .call.small h2 { font-size: 1rem; margin: 0; } .call.small .row { gap: 4px; padding-top: 6px; } .call.small .row button { padding: 0 6px; font-size: .75rem; flex: 1; }
+.foil .media { width: 100%; }

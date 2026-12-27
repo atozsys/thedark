@@ -148,3 +148,51 @@ export const STICKERS = {
   g_dice: { art: 'dice', text: 'Feeling lucky', move: true }, g_rose: { art: 'rose', text: 'Swoon', move: true },
 };
 export const EMOJI = '😏 😘 😍 🥰 😉 😈 🥵 🤤 🫦 💋 💦 🔥 ❤️ 💔 💘 💕 🌹 🍑 🍒 🍓 🌶️ 🍷 🥂 🍫 😂 🤣 😜 🤪 😝 🙃 😇 🤭 🙈 🫣 😳 😱 😴 🥺 😭 😤 🙄 🤔 🫠 😎 👀 👅 👑 💍 🤗 🤝 🙌 👏 🤞 🫶 💃 🕺 🎉 🌙 ⭐ 🛏️'.split(' ');
+
+// One per day, the same for both phones. Kept mild enough for every level.
+export const DAILY = [
+  'What made you smile today that you have not told anyone?', 'If I turned up at your door right now, what are we doing?',
+  'What is one thing you want more of from me?', 'What did you nearly text me today?', 'Which song is today?',
+  'What is the last thing you daydreamed about?', 'What would our Sunday morning look like?', 'What is your love language when you are tired?',
+  'Describe today as a film title. Then ours.', 'What is a compliment you never forgot?', 'What small thing do I do that gets you?',
+  'Where are we going first, and who forgets the tickets?', 'What are you quietly proud of this week?', 'What would you cook to impress me?',
+  'What is something you pretend not to care about?', 'What is your favourite memory of us so far?', 'What would you steal from my wardrobe?',
+  'What is a secret talent I have not seen yet?', 'What scares you a little about liking someone?', 'What were you like at sixteen?',
+  'What should I know before our next date?', 'What is the most romantic thing that costs nothing?', 'Who said the last thing that made you blush?',
+  'What would you do with one free day and me?', 'What do your friends know about me?', 'What are you overthinking today?',
+  'What is one rule for us?', 'What is your perfect goodnight message?', 'What do you want to be asked more often?', 'What are we celebrating next?',
+];
+
+// [level, id, label, topics]
+export const WISHES = [
+  [0, 'coffee', 'Coffee date'], [0, 'cook', 'Cook together'], [0, 'movie', 'Movie night'], [0, 'drive', 'Long drive, no plan'],
+  [1, 'latecall', 'Late-night call'], [1, 'meet', 'Meet this week'], [1, 'dress', 'Dress up for each other'], [1, 'dance', 'Slow dance in the kitchen'],
+  [2, 'hand', 'Hold hands', ['touch']], [2, 'kiss', 'A kiss', ['touch']], [2, 'trip', 'A weekend away'], [2, 'more', 'Be more than this'],
+  [3, 'cuddle', 'Fall asleep together', ['touch']], [3, 'massage', 'Trade massages', ['touch']], [3, 'night', 'Spend the night', ['touch']],
+  [4, 'fantasy', 'Tell each other a fantasy', ['fantasy']],
+].map(([level, id, text, topics = []]) => ({ level, id, text, topics }));
+
+export const GUESSES = [
+  [0, 'My perfect first date?', ['Street food walk', 'Fancy dinner', 'Arcade fight', 'Rooftop and talking']],
+  [0, 'What do I do when I like someone?', ['Tease them', 'Go quiet', 'Send memes', 'Stare and deny it']],
+  [0, 'My guilty pleasure?', ['Trashy reality TV', 'Sad songs', 'Midnight snacks', 'Stalking old photos']],
+  [0, 'Who am I on a road trip?', ['The DJ', 'The sleeper', 'The navigator', 'The snack thief']],
+  [1, 'What gets me first?', ['Eyes', 'Voice', 'Humour', 'Smell']],
+  [1, 'When am I most likely to flirt?', ['Morning', 'Bored at work', 'After dinner', 'Way past midnight']],
+  [1, 'What do I want you to notice?', ['My smile', 'My effort', 'My jokes', 'My silence']],
+  [1, 'How do I act when jealous?', ['Totally fine (I am not)', 'Ask ten questions', 'Go cold', 'Get extra sweet']],
+  [2, 'My favourite kind of affection?', ['Long hugs', 'Good words', 'Small gifts', 'Your full attention']],
+  [2, 'Where should our first trip be?', ['Mountains', 'Beach', 'Big city', 'A room with a view and no plans']],
+  [2, 'What would make me fall harder?', ['A handwritten note', 'Showing up', 'Remembering details', 'Cooking for me']],
+  [3, 'My ideal pace?', ['Slow burn', 'All tease', 'No patience', 'Surprise me']],
+  [3, 'What ruins my focus?', ['Your voice', 'Your hands', 'Your perfume', 'One look']],
+  [4, 'Which dare would I say yes to?', ['Whisper it', 'Show me', 'Blindfold', 'All of the above']],
+].map(([level, q, options]) => ({ level, q, options }));
+
+export const FORFEITS = [
+  [0, 'Send a voice note singing one line of a love song', ['photo']], [0, 'Change your nickname for me and explain it'], [0, 'You owe me a coffee'],
+  [0, 'Talk only in emojis for the next three messages'], [1, 'Send the third photo in your gallery', ['photo']], [1, 'Give me three compliments, no repeats'],
+  [1, 'Confess one thing you did just to get my attention'], [1, 'You plan the next date'], [2, 'Record a goodnight message', ['photo']],
+  [2, 'Write me two lines you would never say in person'], [2, 'Tell me the exact moment you started liking me'], [3, 'Describe our next kiss', ['touch']],
+  [3, 'Tell me what you are thinking, unedited'], [4, 'Answer any one question I ask, no dodging'], [4, 'Tell me a fantasy in three sentences', ['fantasy']],
+].map(([level, text, topics = []]) => ({ level, text, topics }));
