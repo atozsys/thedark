@@ -68,7 +68,7 @@ export function createCall({ h, link, send, live, name, toast, shell }) {
       : [c.state === 'on' && !c.small && btn(c.mic === false ? 'Unmute' : 'Mute', () => flip('audio', 'mic')), c.state === 'on' && c.video && !c.small && btn(c.cam === false ? 'Camera on' : 'Camera off', () => flip('video', 'cam')),
         c.state === 'on' && btn(c.small ? 'Bigger' : 'Shrink', () => { c.small = !c.small; draw(); }), btn('Hang up', () => end('Call ended'), '.primary')];
     // Keep the same video elements so the picture does not restart.
-    const stage = h('div.stage', {}, remote, !(c.state === 'on' && c.farVideo) && h('div.art.rose'), local, h('h2', {}, says || (c.farVideo ? '' : name())));
+    const stage = h('div.stage', {}, remote, !(c.state === 'on' && c.farVideo) && h('div.art.lips'), local, h('h2', {}, says || (c.farVideo ? '' : name())));
     local.hidden = !(c.video && c.stream) || !!c.small;
     remote.classList.toggle('sound', !c.farVideo);
     panel.replaceChildren(stage, h('div.row', {}, buttons.filter(Boolean)));

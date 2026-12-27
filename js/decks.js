@@ -145,6 +145,12 @@ export const STICKERS = {
   spicy: { art: 'chilli', text: 'Say that again' }, comeback: { art: 'cuffs', text: 'Stay right there' },
   g_heart: { art: 'heart', text: 'Heartbeat', move: true }, g_devil: { art: 'devil', text: 'Up to no good', move: true },
   g_chilli: { art: 'chilli', text: 'Spicy', move: true }, g_cuffs: { art: 'cuffs', text: 'Caught you', move: true },
+  kissme: { art: 'lips', text: 'Come here' }, biteme: { art: 'lips', text: 'Bite me' }, peachy: { art: 'peach', text: 'Nice view' },
+  cherry: { art: 'cherry', text: 'Just a taste' }, bigtalk: { art: 'aubergine', text: 'Big talk' }, cooloff: { art: 'ice', text: 'Cool off' },
+  meltme: { art: 'ice', text: 'You melt me' }, tonight: { art: 'neon', text: 'Tonight?' }, open247: { art: 'neon', text: 'Open all night' },
+  drinks: { art: 'bottle', text: 'One more drink' }, candle: { art: 'candle', text: 'Lights off' }, letter: { art: 'envelope', text: 'Read this alone' },
+  g_lips: { art: 'lips', text: 'Kiss', move: true }, g_neon: { art: 'neon', text: 'Neon devil', move: true }, g_peach: { art: 'peach', text: 'Bounce', move: true },
+  g_cherry: { art: 'cherry', text: 'Swinging cherries', move: true }, g_aubergine: { art: 'aubergine', text: 'Oh really', move: true }, g_bottle: { art: 'bottle', text: 'Spin it', move: true }, g_rings: { art: 'rings', text: 'Tangled up', move: true },
   g_dice: { art: 'dice', text: 'Feeling lucky', move: true }, g_rose: { art: 'rose', text: 'Swoon', move: true },
 };
 export const EMOJI = '😏 😘 😍 🥰 😉 😈 🥵 🤤 🫦 💋 💦 🔥 ❤️ 💔 💘 💕 🌹 🍑 🍒 🍓 🌶️ 🍷 🥂 🍫 😂 🤣 😜 🤪 😝 🙃 😇 🤭 🙈 🫣 😳 😱 😴 🥺 😭 😤 🙄 🤔 🫠 😎 👀 👅 👑 💍 🤗 🤝 🙌 👏 🤞 🫶 💃 🕺 🎉 🌙 ⭐ 🛏️'.split(' ');
@@ -196,3 +202,21 @@ export const FORFEITS = [
   [2, 'Write me two lines you would never say in person'], [2, 'Tell me the exact moment you started liking me'], [3, 'Describe our next kiss', ['touch']],
   [3, 'Tell me what you are thinking, unedited'], [4, 'Answer any one question I ask, no dodging'], [4, 'Tell me a fantasy in three sentences', ['fantasy']],
 ].map(([level, text, topics = []]) => ({ level, text, topics }));
+
+export const THEMES = {
+  club: { name: 'Dark club', bar: '#1c0a10', hero: 'lips' }, neon: { name: 'Neon nights', bar: '#0b0716', hero: 'neon' },
+  latex: { name: 'Black latex', bar: '#0a0a0b', hero: 'cuffs' }, satin: { name: 'Purple satin', bar: '#16092a', hero: 'devil' },
+  candy: { name: 'Candy shop', bar: '#ffd3e4', hero: 'cherry', light: true }, diary: { name: 'Diary', bar: '#f6efdd', hero: 'pinkrose', light: true },
+};
+export const EFFECTS = {
+  '': ['Plain', 'Just the words'], whisper: ['Whisper', 'Blurred until they lean in and tap'], shout: ['Shout', 'Big, loud and shaking'],
+  heat: ['Heat', 'Glowing like a coal'], neon: ['Neon sign', 'Flickers on like a bar sign'],
+};
+// Opening lines for when nobody knows what to say. [level, text]
+export const LINES = [
+  [0, 'Quick, tell me something nobody at your work knows.'], [0, 'I had a great line ready. Then I saw your name.'], [0, 'Rate your day. I will fix it.'],
+  [1, 'You are typing in my head again.'], [1, 'I was behaving until you showed up.'], [1, 'Truth or dare? Careful, I play dirty.'], [1, 'Stop being cute. I am trying to be serious.'],
+  [2, 'What are you wearing in this conversation? I am wearing a smile.'], [2, 'Come closer. The internet is too far.'],
+  [3, 'I have thoughts. None of them are polite.'], [3, 'Tell me to behave. See what happens.'], [3, 'Lights off, phone brightness down. Now talk to me.'],
+  [4, 'Give me one good reason to stop thinking about you like that.'], [4, 'Pick a number from 1 to 3. No, you do not get to know what it is for.'],
+].map(([level, text]) => ({ level, text, topics: [] }));
