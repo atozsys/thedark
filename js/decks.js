@@ -134,3 +134,17 @@ export const METER = [
 ];
 
 export const DODGES = ['Nice try', 'Too slow', 'Missed me', 'Are you sure?', 'Your thumb knows the truth', 'Just say yes'];
+
+// Built-in stickers: picture + caption. `move` ones are short looping animations.
+export const STICKERS = {
+  missme: { art: 'heart', text: 'Miss me?' }, behave: { art: 'devil', text: 'Behave. Or don\'t.' },
+  toohot: { art: 'chilli', text: 'Too hot' }, arrest: { art: 'cuffs', text: 'You\'re under arrest' },
+  foryou: { art: 'rose', text: 'For you' }, unlock: { art: 'key', text: 'Come unlock me' },
+  yourmove: { art: 'dice', text: 'Your move' }, trouble: { art: 'devil', text: 'Trouble?' },
+  mine: { art: 'heart', text: 'Mine.' }, sorry: { art: 'rose', text: 'Forgive me?' },
+  spicy: { art: 'chilli', text: 'Say that again' }, comeback: { art: 'cuffs', text: 'Stay right there' },
+  g_heart: { art: 'heart', text: 'Heartbeat', move: true }, g_devil: { art: 'devil', text: 'Up to no good', move: true },
+  g_chilli: { art: 'chilli', text: 'Spicy', move: true }, g_cuffs: { art: 'cuffs', text: 'Caught you', move: true },
+  g_dice: { art: 'dice', text: 'Feeling lucky', move: true }, g_rose: { art: 'rose', text: 'Swoon', move: true },
+};
+export const EMOJI = '😏 😘 😍 🥰 😉 😈 🥵 🤤 🫦 💋 💦 🔥 ❤️ 💔 💘 💕 🌹 🍑 🍒 🍓 🌶️ 🍷 🥂 🍫 😂 🤣 😜 🤪 😝 🙃 😇 🤭 🙈 🫣 😳 😱 😴 🥺 😭 😤 🙄 🤔 🫠 😎 👀 👅 👑 💍 🤗 🤝 🙌 👏 🤞 🫶 💃 🕺 🎉 🌙 ⭐ 🛏️'.split(' ');

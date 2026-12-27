@@ -1,6 +1,7 @@
 import { Link, rid } from './net.js';
 import * as vault from './vault.js';
-import { LEVELS, TOPICS, QUESTIONS, ROASTS, CARDS, PAIRS, MATCH, CLASH, METER, DODGES } from './decks.js';
+import { shower, setStill, isStill, repaint } from './fx.js';
+import { LEVELS, TOPICS, QUESTIONS, ROASTS, CARDS, PAIRS, MATCH, CLASH, METER, DODGES, STICKERS, EMOJI } from './decks.js';
 
 // ---------- helpers ----------
 const $ = (s) => document.querySelector(s);
@@ -48,8 +49,17 @@ function confirmBox(title, text, yes, fn) {
 function setTheme(t) {
   document.documentElement.dataset.theme = t;
   $('meta[name=theme-color]').content = t === 'club' ? '#1c0a10' : '#f6efdd';
+  repaint();
 }
 const theme = () => document.documentElement.dataset.theme;
+const rose = (props = {}) => h('div.rose', { 'aria-hidden': 'true', ...props });
+
+// "Add to Home screen". Chrome on Android hands us its own install prompt to show on request.
+let installer = null;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installer = e; document.querySelectorAll('.install').forEach((b) => { b.hidden = false; }); });
+addEventListener('appinstalled', () => { installer = null; document.querySelectorAll('.install').forEach((b) => { b.hidden = true; }); });
+const installBtn = () => h('button.install', { hidden: !installer, onclick: async () => { const i = installer; if (!i) return; i.prompt(); await i.userChoice; installer = null; document.querySelectorAll('.install').forEach((b) => { b.hidden = true; }); } }, 'Put The Dark on my home screen');
+
 const themeBtn = () => {
   const b = h('button.plain', { onclick: () => { setTheme(theme() === 'club' ? 'diary' : 'club'); label(); } });
   const label = () => { b.textContent = theme() === 'club' ? 'Switch to diary' : 'Switch to dark club'; };
@@ -83,7 +93,11 @@ const formData = (e) => { e.preventDefault(); return Object.fromEntries([...new 
 
 function home() {
   setTheme(theme());
-  app.replaceChildren(h('div.gate', {},
+  // Holding the rose opens the studio: an installed app has no address bar to type #studio into.
+  let hold;
+  const letGo = () => clearTimeout(hold);
+  const secret = { onpointerdown: () => { letGo(); hold = setTimeout(() => { location.hash = 'studio'; }, 1800); }, onpointerup: letGo, onpointerleave: letGo, onpointercancel: letGo, oncontextmenu: (e) => e.preventDefault() };
+  app.replaceChildren(h('div.gate', {}, rose(secret),
     h('h1', {}, 'A secret room for two.'),
     h('p.dim', {}, 'Open a room, send the link, keep the PIN between you. Chats are never saved.'),
     h('form.sheet', { onsubmit: (e) => {
@@ -93,12 +107,12 @@ function home() {
       nameField(), pinField({ placeholder: '4 characters or more' }),
       h('label', {}, 'A teasing first line (optional)', h('input', { name: 'intro', maxLength: 200, placeholder: 'I dare you to be honest.' })),
       adultCheck(), h('button.primary.wide', {}, 'Open my room')),
-    h('div.foot', {}, themeBtn())));
+    h('div.foot', {}, themeBtn()), installBtn()));
 }
 
 function gate(inv, error, name = '') {
   setTheme(inv.theme);
-  app.replaceChildren(h('div.gate', {},
+  app.replaceChildren(h('div.gate', {}, rose(),
     h('h1', {}, `You're invited to ${inv.host}'s secret slambook.`),
     inv.intro && h('p.quote', {}, `“${inv.intro}”`),
     h('form.sheet', { onsubmit: (e) => { const f = formData(e); enter({ ...inv, role: 'guest', name: f.name, pin: f.pin, theme: theme() }); } },
@@ -125,7 +139,7 @@ function enter(o) {
     qs: [...QUESTIONS, ...customQs(o.questions)], answers: { ...known }, done: false,
     peer: { name: o.role === 'guest' ? o.host : 'Your guest', level: null, block: [], done: false, answers: null },
     msgs: new Map(), nodes: new Map(), seen: new Set(), inbound: new Map(), out: new Map(), dels: new Set(), burn: false,
-    tot: null, score: [0, 0], live: false, typingAt: 0,
+    edits: new Map(), tot: null, score: [0, 0], live: false, typingAt: 0,
   };
   if (o.role === 'host' && R.qs.every((q) => R.answers[q.id])) R.done = true;
   setTheme(o.theme);
@@ -133,15 +147,17 @@ function enter(o) {
   R.link = new Link({
     role: o.role, room: o.room, pin: o.pin, cid: o.cid,
     on: {
-      status: (s) => { R.live = s === 'live'; R.state = s; drawHead(); if (R.tab === 'play') drawPlay(); },
+      status: (s) => { R.live = s === 'live'; R.state = s; drawHead(); drawPlay(); },
       ready: ({ newPeer }) => {
-        if (newPeer) { R.out.clear(); R.dels.clear(); R.burn = false; R.peer.done = false; R.peer.answers = null; R.tot = null; }
+        if (newPeer) { R.out.clear(); R.dels.clear(); R.edits.clear(); R.burn = false; R.peer.done = false; R.peer.answers = null; R.tot = null; }
         hello();
         if (R.burn) { R.burn = false; send({ t: 'burn' }); }
         for (const id of R.dels) send({ t: 'del', id });
         R.dels.clear();
         for (const m of R.out.values()) m.sending = false;
         pump();
+        for (const [id, text] of R.edits) send({ t: 'edit', id, text });
+        R.edits.clear();
       },
       data: (m) => { try { receive(m); } catch (e) { console.warn('ignored a bad message', e); } },
       reject: (why) => {
@@ -205,7 +221,7 @@ function buildRoom() {
   app.replaceChildren(h('div.room', {},
     h('header.head', {}, R.ui.who, R.ui.level, h('button', { onclick: menu }, 'Menu')),
     h('div.body', {}, R.ui.slam, R.ui.play, R.ui.chat), R.ui.tabs));
-  buildChat(); drawHead(); drawSlam(); drawPlay(); show('slam');
+  buildChat(); buildPlay(); drawHead(); drawSlam(); drawPlay(); show('slam');
 }
 function show(id) {
   R.tab = id;
@@ -213,6 +229,7 @@ function show(id) {
     R.ui[p].style.display = p === id ? '' : 'none';
     R.ui.tabs.querySelector(`.t-${p}`).setAttribute('aria-selected', p === id);
   }
+  const pane = R.ui[id]; pane.classList.remove('enter'); void pane.offsetWidth; pane.classList.add('enter');
   if (id === 'chat') { R.unread = 0; R.ui.badge.hidden = true; R.ui.log.scrollTop = 1e9; }
 }
 const chatVisible = () => !document.hidden && (R.tab === 'chat' || matchMedia('(min-width:900px)').matches);
@@ -227,6 +244,8 @@ function menu() {
   sheet(h('h2', {}, 'Menu'), h('div.menu', {},
     R.o.role === 'host' && go('Invite link and PIN', invite), go('Boundaries', boundaries),
     go(theme() === 'club' ? 'Switch to diary' : 'Switch to dark club', () => setTheme(theme() === 'club' ? 'diary' : 'club')),
+    go(isStill() ? 'Turn petals and smoke on' : 'Calm the petals and smoke', () => setStill(!isStill())),
+    installBtn(),
     go('Burn the chat on both phones', askBurn), go('Leave room', leave)),
   h('p.small.dim', {}, 'Only two people fit in a room. Timers cannot stop a screenshot.'), closeBtn());
 }
@@ -288,31 +307,76 @@ function drawQuestion(box) {
 }
 
 // ---------- games ----------
+const TICKETS = { truth: 'key', dare: 'dice', flirt: 'rose' };
+function drawCard(type) {
+  const l = playLevel();
+  const mine = (R.o.cards || []).filter((c) => c.type === type).map((c) => ({ ...c, topics: [] }));
+  const all = playable([...CARDS.filter((c) => c.type === type), ...mine]);
+  if (!all.length) return toast('Nothing left in that deck with these boundaries');
+  // Lean towards the level you both chose, and avoid repeats until the deck runs out.
+  R.used ||= new Set();
+  let pool = all.filter((c) => !R.used.has(c.text));
+  if (!pool.length) { all.forEach((c) => R.used.delete(c.text)); pool = all; }
+  const top = pool.filter((c) => c.level === l);
+  const c = pick(top.length && Math.random() < 0.75 ? top : pool);
+  R.used.add(c.text);
+  R.draft = { type, text: c.text, level: c.level };
+  drawDraft();
+  R.ui.draft.scrollIntoView({ block: 'nearest', behavior: isStill() ? 'auto' : 'smooth' });
+}
+// A drawn ticket opens on the table first. Nothing is sent until you say so.
+function drawDraft() {
+  const d = R.draft;
+  for (const b of R.ui.tickets.children) b.classList.toggle('picked', b.dataset.type === d?.type);
+  if (!d) return R.ui.draft.replaceChildren();
+  const text = h('textarea', { value: d.text, maxLength: 300, rows: 3, 'aria-label': 'Card text, edit it if you like', oninput: () => { d.text = text.value; } });
+  R.ui.draft.replaceChildren(h('div.ticket.open', {}, h(`div.art.${TICKETS[d.type]}`), h('div.tag', {}, `${d.type} · ${LEVELS[d.level].name}`), text,
+    h('div.row', {},
+      h('button.primary', { onclick: (e) => {
+        const v = text.value.trim();
+        if (!v) return toast('The card is empty');
+        const box = e.currentTarget.getBoundingClientRect();
+        R.draft = null; drawDraft();
+        post({ kind: 'card', text: v, type: d.type, level: d.level });
+        shower(box.left + box.width / 2, box.top, 16);
+      } }, `Send to ${R.peer.name}`),
+      h('button', { onclick: () => drawCard(d.type) }, 'Swap'),
+      h('button.plain', { onclick: () => { R.draft = null; drawDraft(); } }, 'Put back')),
+    h('p.small.dim', {}, 'Tap the words to rewrite them.')));
+}
+// Cards in play stay here, not only in the chat.
+function drawTable() {
+  const cards = [...R.msgs.values()].filter((m) => m.kind === 'card').slice(-4).reverse();
+  R.ui.table.replaceChildren(...(cards.length ? [h('h3', {}, 'On the table'), ...cards.map((m) => h('div.ticket', {},
+    h(`div.art.${TICKETS[m.type] || 'rose'}`), h('div.tag', {}, `${m.type} · ${m.me ? `you to ${R.peer.name}` : `from ${R.peer.name}`}${m.edited ? ' · edited' : ''}`),
+    h('div.txt', {}, tooSpicy(m) ? 'A card above your boundary was hidden.' : m.text),
+    h('div.row', {}, m.me
+      ? [h('button', { onclick: () => editMsg(m) }, 'Edit'), h('button', { onclick: () => unsend(m) }, 'Unsend')]
+      : !tooSpicy(m) && [h('button.primary', { onclick: () => answer(m) }, 'Answer'), h('button', { onclick: () => skip() }, 'Skip')])))] : []));
+}
+const tooSpicy = (m) => m.kind === 'card' && !m.me && m.level > R.level;
+const answer = (m) => { setReply({ text: m.text }); show('chat'); R.ui.input.focus(); };
+const skip = () => { post({ kind: 'sys', text: `${R.o.name} skipped a card. No questions asked.` }); toast('Skipped'); };
+
+// Built once; later updates only touch the parts that changed, so half-typed text survives.
+function buildPlay() {
+  const sealed = h('input', { maxLength: 300, placeholder: 'Ask what you keep not asking', 'aria-label': 'Sealed question' });
+  Object.assign(R.ui, { deck: h('p.dim'), draft: h('div'), table: h('div.table'), tot: h('div'),
+    tickets: h('div.draw', {}, Object.entries(TICKETS).map(([t, art]) => h('button', { 'data-type': t, onclick: () => drawCard(t) }, h(`span.art.${art}`), t[0].toUpperCase() + t.slice(1)))) });
+  R.ui.play.replaceChildren(
+    h('div.block', {}, h('h2', {}, 'Truth, dare or flirt'), R.ui.deck, R.ui.tickets, R.ui.draft, R.ui.table),
+    h('div.block', {}, h('h2', {}, 'This or that'), R.ui.tot),
+    h('div.block', {}, h('h2', {}, 'Sealed question'), h('p.dim', {}, 'They have to break the seal to read it.'),
+      h('form.row', { onsubmit: (e) => { e.preventDefault(); const v = sealed.value.trim(); if (v) { post({ kind: 'sealed', text: v }); sealed.value = ''; toast('Sealed and sent'); } } }, h('div.grow', {}, sealed), h('button.primary', {}, 'Seal and send'))),
+    h('div.block', {}, h('h2', {}, 'Am I cute?'), h('p.dim', {}, 'A fair, unbiased question. The No button may be shy.'), h('button', { onclick: () => { post({ kind: 'cute', text: 'Do you think I am cute?' }); toast('Asked. Now act casual.'); } }, 'Ask them')),
+    h('div.block', {}, h('h2', {}, 'Chemistry scanner'), h('p.dim', {}, 'Hold your thumb down. Extremely scientific.'), scanner()));
+}
 function drawPlay() {
   if (!R) return;
-  const l = playLevel();
-  const draw = (type) => {
-    const mine = (R.o.cards || []).filter((c) => c.type === type).map((c) => ({ ...c, topics: [] }));
-    const all = playable([...CARDS.filter((c) => c.type === type), ...mine]);
-    if (!all.length) return toast('Nothing left in that deck with these boundaries');
-    // Lean towards the level you both chose, and avoid repeats until the deck runs out.
-    R.used ||= new Set();
-    let pool = all.filter((c) => !R.used.has(c.text));
-    if (!pool.length) { all.forEach((c) => R.used.delete(c.text)); pool = all; }
-    const top = pool.filter((c) => c.level === l);
-    const c = pick(top.length && Math.random() < 0.75 ? top : pool);
-    R.used.add(c.text);
-    post({ kind: 'card', text: c.text, type, level: c.level }); show('chat');
-  };
-  const sealed = h('input', { maxLength: 300, placeholder: 'Ask the thing you keep not asking', 'aria-label': 'Sealed question' });
-  R.ui.play.replaceChildren(
-    h('div.block', {}, h('h2', {}, 'Truth, dare or flirt'), h('p.dim', {}, `A card goes straight to ${R.peer.name}. Playing at ${LEVELS[l].name}.`),
-      h('div.draw', {}, ['truth', 'dare', 'flirt'].map((t) => h('button', { onclick: () => draw(t) }, t[0].toUpperCase() + t.slice(1))))),
-    h('div.block', {}, h('h2', {}, 'This or that'), drawTot()),
-    h('div.block', {}, h('h2', {}, 'Sealed question'), h('p.dim', {}, 'They have to break the seal to read it.'),
-      h('form.row', { onsubmit: (e) => { e.preventDefault(); const v = sealed.value.trim(); if (v) { post({ kind: 'sealed', text: v }); show('chat'); drawPlay(); } } }, h('div.grow', {}, sealed), h('button.primary', {}, 'Seal and send'))),
-    h('div.block', {}, h('h2', {}, 'Am I cute?'), h('p.dim', {}, 'A fair, unbiased question. The No button may be shy.'), h('button', { onclick: () => { post({ kind: 'cute', text: 'Do you think I am cute?' }); show('chat'); } }, 'Ask them')),
-    h('div.block', {}, h('h2', {}, 'Chemistry scanner'), h('p.dim', {}, 'Hold your thumb down. Extremely scientific.'), scanner()));
+  R.ui.deck.textContent = `Tap a ticket to open it. Playing at ${LEVELS[playLevel()].name}.`;
+  if (R.draft && !R.ui.draft.contains(document.activeElement)) drawDraft();
+  drawTable();
+  R.ui.tot.replaceChildren(drawTot());
 }
 function scanner() {
   let t;
@@ -320,7 +384,7 @@ function scanner() {
   const go = (e) => {
     if (e.type === 'keydown' && (e.repeat || !['Enter', ' '].includes(e.key))) return;
     stop(); b.classList.add('busy');
-    t = setTimeout(() => { stop(); const r = pick(METER); toast(r); post({ kind: 'sys', text: `Chemistry scan: ${r}` }); }, 2200);
+    t = setTimeout(() => { stop(); const r = pick(METER); toast(r); shower(); post({ kind: 'sys', text: `Chemistry scan: ${r}` }); }, 2200);
   };
   const b = h('button.scan', { 'aria-label': 'Hold to scan', onpointerdown: go, onpointerup: stop, onpointerleave: stop, onpointercancel: stop, onkeydown: go, onkeyup: stop, oncontextmenu: (e) => e.preventDefault() }, '💋');
   return b;
@@ -354,17 +418,37 @@ function buildChat() {
   }, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer:fine)').matches) { e.preventDefault(); e.target.form.requestSubmit(); } } });
   const file = h('input', { type: 'file', accept: 'image/*,video/*,audio/*', hidden: true, onchange: (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) attach(f); } });
   const mic = R.ui.mic = h('button', { type: 'button', 'aria-label': 'Record a voice note', onclick: record }, '🎤');
+  R.ui.tray = h('div.tray', { hidden: true });
+  const smile = R.ui.smile = h('button', { type: 'button', 'aria-label': 'Emojis, stickers and GIFs', 'aria-expanded': 'false', onclick: () => tray(R.ui.tray.hidden ? 'Emoji' : null) }, '😊');
   R.ui.chat.append(R.ui.log, h('div.composer', {}, R.ui.reply,
-    h('div.tools', {}, h('label.check', {}, 'Disappears', h('select', { onchange: (e) => { R.ttl = e.target.value; } }, Object.entries(TTL).map(([k, [n]]) => h('option', { value: k, selected: k === R.ttl }, n)))),
-      h('button.plain', { type: 'button', onclick: askBurn }, 'Burn everything')),
+    h('div.tools', {}, smile, h('button', { type: 'button', 'aria-label': 'Send a photo, GIF, video or audio file', onclick: () => file.click() }, '📎'), mic,
+      h('select', { 'aria-label': 'Messages disappear after', onchange: (e) => { R.ttl = e.target.value; } }, Object.entries(TTL).map(([k, [n]]) => h('option', { value: k, selected: k === R.ttl }, `⏳ ${n}`))),
+      h('button.plain', { type: 'button', onclick: askBurn }, 'Burn all')), R.ui.tray,
     h('form', { onsubmit: (e) => { e.preventDefault(); const v = input.value.trim(); if (!v) return; post({ kind: 'text', text: v, ttl: R.ttl }); input.value = ''; input.focus(); } },
-      file, h('button', { type: 'button', 'aria-label': 'Send a photo, video or audio file', onclick: () => file.click() }, '📎'), mic, input, h('button.primary', {}, 'Send'))));
+      file, input, h('button.primary', {}, 'Send'))));
   emptyNote();
 }
 function emptyNote() {
   if (!R.msgs.size) R.ui.log.replaceChildren(h('div.empty.dim', {}, h('h3', {}, 'Nobody has said anything yet.'), 'Someone has to go first. Messages vanish after an hour unless you change it.'));
   else R.ui.log.querySelector('.empty')?.remove();
 }
+// Stickers travel as a name only; both phones already have the pictures.
+const stickerEl = (id) => { const x = STICKERS[id]; return h(`div.sticker${x.move ? '.moving' : ''}`, {}, h('img', { src: `img/${x.move && !isStill() ? 'a_' : ''}${x.art}.webp`, alt: x.move ? x.text : '', loading: 'lazy', width: 130, height: 130 }), !x.move && h('span', {}, x.text)); };
+function tray(tab) {
+  const t = R.ui.tray;
+  t.hidden = !tab;
+  R.ui.smile.setAttribute('aria-expanded', String(!!tab));
+  if (!tab) return t.replaceChildren();
+  const pack = (move) => h('div.pack', {}, Object.entries(STICKERS).filter(([, x]) => !!x.move === move).map(([id, x]) => h('button', { type: 'button', 'aria-label': x.text, onclick: () => {
+    post({ kind: 'sticker', text: id, ttl: R.ttl === 'once' ? 'h1' : R.ttl }); tray(null);
+  } }, stickerEl(id))));
+  const emoji = () => h('div.emojis', {}, EMOJI.map((e) => h('button', { type: 'button', onclick: () => {
+    const i = R.ui.input; i.setRangeText(e, i.selectionStart, i.selectionEnd, 'end');
+  } }, e)));
+  t.replaceChildren(h('div.row', {}, ['Emoji', 'Stickers', 'GIFs'].map((n) => h('button', { type: 'button', className: n === tab ? 'on' : '', 'aria-pressed': String(n === tab), onclick: () => tray(n) }, n))),
+    h('div.shelf', {}, tab === 'Emoji' ? emoji() : pack(tab === 'GIFs'), tab === 'GIFs' && h('p.small.dim', {}, 'To send your own GIF, use 📎.')));
+}
+const label = (m) => (m.kind === 'sticker' ? `Sticker: ${STICKERS[m.text].text}` : m.text || 'your file');
 function setReply(r) {
   R.reply = r;
   R.ui.reply.replaceChildren(...(r ? [h('div.ref', {}, r.text), h('button.plain', { type: 'button', 'aria-label': 'Cancel reply', onclick: () => setReply(null) }, '✕')] : []));
@@ -408,17 +492,35 @@ function add(m) {
   emptyNote();
   const near = R.ui.log.scrollHeight - R.ui.log.scrollTop - R.ui.log.clientHeight < 140;
   drawMsg(m.id);
+  R.nodes.get(m.id).classList.add('new');
+  if (m.kind === 'card') drawTable();
   if (m.me || near) R.ui.log.scrollTop = 1e9;
-  if (!m.me && !chatVisible()) { R.unread++; R.ui.badge.textContent = R.unread; R.ui.badge.hidden = false; }
+  if (!m.me && !chatVisible()) { R.unread++; R.ui.badge.textContent = R.unread; R.ui.badge.hidden = false; if (m.kind === 'card') toast(`${R.peer.name} sent you a ${m.type}`); }
 }
 function remove(id) {
   const m = R.msgs.get(id);
   if (!m) return;
   if (m.url) URL.revokeObjectURL(m.url);
   if (R.viewing === id) { R.viewing = null; dismiss(); }
-  R.out.delete(id); R.msgs.delete(id); R.nodes.get(id)?.remove(); R.nodes.delete(id);
+  R.out.delete(id); R.edits.delete(id); const card = m.kind === 'card'; R.msgs.delete(id); if (card) drawTable(); R.nodes.get(id)?.remove(); R.nodes.delete(id);
   emptyNote();
 }
+const editable = (m) => m.me && ['text', 'card', 'sealed'].includes(m.kind) && m.ttl !== 'once';
+function editMsg(m) {
+  const t = h('textarea', { value: m.text, maxLength: m.kind === 'text' ? 2000 : 300, 'aria-label': 'Edit message' });
+  sheet(h('h2', {}, 'Edit'), t, h('div.row', {}, h('button.primary', { onclick: () => {
+    const v = t.value.trim();
+    if (!R.msgs.has(m.id)) { dismiss(); return toast('That one already disappeared'); }
+    if (!v) return toast('Write something, or unsend it');
+    dismiss();
+    if (v === m.text) return;
+    m.text = v; m.edited = true;
+    if (!send({ t: 'edit', id: m.id, text: v })) R.edits.set(m.id, v);
+    drawMsg(m.id); drawTable();
+  } }, 'Save'), h('button', { onclick: () => dismiss() }, 'Cancel')));
+  t.focus();
+}
+function unsend(m) { removeBoth(m.id); toast(R.live ? 'Unsent' : 'Unsent here. Theirs goes when they are back.'); }
 function removeBoth(id) { remove(id); if (!send({ t: 'del', id })) R.dels.add(id); }
 const left = (m) => {
   if (m.ttl === 'once') return 'view once';
@@ -458,14 +560,15 @@ function bodyOf(m) {
     return h('div.veil', {}, el, h('button', { onclick: () => { m.clear = true; drawMsg(m.id); } }, 'Tap to see'));
   }
   if (m.kind === 'card') {
-    if (them && m.level > R.level) return h('div.dim', {}, 'A card above your boundary was hidden.');
-    return h('div', {}, h('div.tag', {}, m.type), h('div.txt', {}, m.text),
-      them && h('div.row', {}, h('button.primary', { onclick: () => { setReply({ text: m.text }); show('chat'); R.ui.input.focus(); } }, 'Answer'), h('button', { onclick: () => post({ kind: 'sys', text: `${R.o.name} skipped a card. No questions asked.` }) }, 'Skip')));
+    if (tooSpicy(m)) return h('div.dim', {}, 'A card above your boundary was hidden.');
+    return h('div', {}, h(`div.art.${TICKETS[m.type] || 'rose'}`), h('div.tag', {}, m.type), h('div.txt', {}, m.text),
+      them && h('div.row', {}, h('button.primary', { onclick: () => answer(m) }, 'Answer'), h('button', { onclick: () => skip() }, 'Skip')));
   }
   if (m.kind === 'sealed') {
     if (them && !m.clear) return h('div', {}, h('div.tag', {}, 'Sealed question'), h('button.primary', { onclick: () => { m.clear = true; drawMsg(m.id); } }, 'Break the seal'));
     return h('div', {}, h('div.tag', {}, 'Sealed question'), h('div.txt', {}, m.text));
   }
+  if (m.kind === 'sticker') return stickerEl(m.text);
   if (m.kind === 'cute') return h('div', {}, h('div.txt', {}, m.text), m.yes ? h('div.tag', {}, 'Answer: yes. Obviously.') : them && dodge(m));
   return h('div.txt', {}, m.text);
 }
@@ -491,26 +594,28 @@ function drawMsg(id) {
   const m = R.msgs.get(id);
   if (!m) return;
   const sys = m.kind === 'sys';
-  const node = h(`div.msg${sys ? '.sys' : m.me ? '.me' : ''}${['card', 'sealed', 'cute'].includes(m.kind) ? '.special' : ''}`, {},
+  const node = h(`div.msg${sys ? '.sys' : m.me ? '.me' : ''}${m.kind === 'sticker' ? '.bare' : ''}${['card', 'sealed', 'cute'].includes(m.kind) ? '.special' : ''}`, {},
     m.reply && !sys && h('div.ref', {}, m.reply), sys ? h('div', {}, m.text) : bodyOf(m),
     m.react && h('div.react', {}, m.react),
-    !sys && h('div.meta', {}, h('span.left', {}, left(m)), m.me && h('span', {}, m.acked ? 'delivered' : 'waiting'), h('button.plain', { 'aria-label': 'Message options', onclick: () => options(m) }, '•••')));
+    !sys && h('div.meta', {}, h('span.left', {}, left(m)), m.me && h('span', {}, m.acked ? 'delivered' : 'waiting'), m.edited && h('span', {}, 'edited'),
+      m.me && !m.mime && h('button.plain.quick', { onclick: () => unsend(m) }, 'Unsend'), editable(m) && h('button.plain.quick', { onclick: () => editMsg(m) }, 'Edit'), h('button.plain', { 'aria-label': 'Message options', onclick: () => options(m) }, '•••')));
   const old = R.nodes.get(id);
   if (old) old.replaceWith(node); else R.ui.log.append(node);
   R.nodes.set(id, node);
 }
 function options(m) {
-  const hidden = m.ttl === 'once' || (m.kind === 'sealed' && !m.me && !m.clear) || (m.kind === 'card' && !m.me && m.level > R.level);
-  sheet(h('div.emoji', {}, ['😏', '🔥', '😂', '🙈', '💋'].map((e) => h('button', { onclick: () => { m.react = m.react === e ? '' : e; send({ t: 'react', id: m.id, e: m.react }); drawMsg(m.id); dismiss(); } }, e))),
-    h('div.menu', {}, !hidden && h('button', { onclick: () => { setReply({ text: m.text || 'your file' }); dismiss(); R.ui.input.focus(); } }, 'Reply'),
-      h('button', { onclick: () => { dismiss(); removeBoth(m.id); } }, 'Delete on both phones')), closeBtn());
+  const hidden = m.ttl === 'once' || (m.kind === 'sealed' && !m.me && !m.clear) || tooSpicy(m);
+  sheet(h('div.emoji', {}, ['😏', '🔥', '😂', '🙈', '💋'].map((e) => h('button', { onclick: () => { m.react = m.react === e ? '' : e; send({ t: 'react', id: m.id, e: m.react }); drawMsg(m.id); dismiss(); if (m.react === '💋') shower(); } }, e))),
+    h('div.menu', {}, !hidden && h('button', { onclick: () => { setReply({ text: label(m) }); dismiss(); R.ui.input.focus(); } }, 'Reply'),
+      editable(m) && h('button', { onclick: () => editMsg(m) }, 'Edit'),
+      h('button', { onclick: () => { dismiss(); unsend(m); } }, m.me ? 'Unsend on both phones' : 'Delete on both phones')), closeBtn());
 }
 
 async function attach(f) {
   let blob = f;
   const kind = f.type.split('/')[0];
   if (!['image', 'video', 'audio'].includes(kind)) return toast('Photos, videos and audio only');
-  if (kind === 'image') {
+  if (kind === 'image' && f.type !== 'image/gif') { // GIFs go as they are, or they would stop moving
     // Redrawing shrinks the photo and drops hidden data such as location.
     try {
       const bmp = await createImageBitmap(f, { imageOrientation: 'from-image' });
@@ -571,7 +676,7 @@ function receive(m) {
       break;
     case 'prefs': setPrefs(m); break;
     case 'slamdone': R.peer.done = true; trade(); if (R.done) drawSlam(); else toast(`${R.peer.name} sealed their page. Your turn.`); break;
-    case 'slam': if (m.a && typeof m.a === 'object') { R.peer.done = true; R.peer.answers = m.a; if (R.done) drawSlam(); } break;
+    case 'slam': if (m.a && typeof m.a === 'object') { const first = !R.peer.answers; R.peer.done = true; R.peer.answers = m.a; if (R.done) { drawSlam(); if (first) shower(); } } break;
     case 'slamwipe': R.peer.done = false; R.peer.answers = null; if (R.done) drawSlam(); break;
     case 'typing': R.typingAt = Date.now() + 3500; drawHead(); break;
     case 'msg': incoming(JSON.parse(m.m)); break;
@@ -579,8 +684,10 @@ function receive(m) {
     case 'ack': { const x = R.out.get(m.id); R.out.delete(m.id); if (x) { x.acked = true; const n = R.nodes.get(m.id)?.querySelector('.left + span'); if (n) n.textContent = 'delivered'; } break; }
     case 'del': R.inbound.delete(m.id); R.seen.add(m.id); remove(m.id); break;
     case 'burn': burn(); toast(`${R.peer.name} burned the chat`); break;
-    case 'react': if (mine) { mine.react = str(m.e, 8); drawMsg(m.id); } break;
-    case 'cuteyes': if (mine?.kind === 'cute') { mine.yes = true; drawMsg(m.id); toast('They said yes. Of course they did.'); } break;
+    case 'react': if (mine) { mine.react = str(m.e, 8); drawMsg(m.id); if (mine.react === '💋') shower(); } break;
+    // Each person can change only their own words.
+    case 'edit': if (mine && !mine.me && ['text', 'card', 'sealed'].includes(mine.kind) && mine.ttl !== 'once' && str(m.text)) { mine.text = str(m.text); mine.edited = true; drawMsg(m.id); drawTable(); } break;
+    case 'cuteyes': if (mine?.kind === 'cute') { mine.yes = true; drawMsg(m.id); shower(); toast('They said yes. Of course they did.'); } break;
     case 'tot': if (lvl(m.level) <= R.level) { R.tot = { id: str(m.id, 40), a: str(m.a, 80), b: str(m.b, 80) }; drawPlay(); if (R.tab !== 'play') toast(`${R.peer.name} started This or That`); } break;
     case 'totvote': if (R.tot?.id === m.id) { R.tot.voted = true; reveal(); drawPlay(); } break;
     case 'totshow': if (R.tot?.id === m.id && R.tot.mine != null && R.tot.theirs == null) {
@@ -591,9 +698,9 @@ function receive(m) {
   }
 }
 function incoming(x) {
-  const m = { id: str(x.id, 40), kind: ['text', 'file', 'card', 'sealed', 'cute', 'sys'].includes(x.kind) ? x.kind : 'text', text: str(x.text), reply: str(x.reply, 800),
+  const m = { id: str(x.id, 40), kind: ['text', 'file', 'card', 'sealed', 'cute', 'sticker', 'sys'].includes(x.kind) ? x.kind : 'text', text: str(x.text), reply: str(x.reply, 800),
     ttl: Object.hasOwn(TTL, x.ttl) ? x.ttl : 'h1', type: ['truth', 'dare', 'flirt'].includes(x.type) ? x.type : '', level: lvl(x.level), me: false, at: Date.now() };
-  if (!m.id) return;
+  if (!m.id || (m.kind === 'sticker' && !Object.hasOwn(STICKERS, m.text))) return;
   if (R.seen.has(m.id)) return send({ t: 'ack', id: m.id });
   if (m.kind === 'file') {
     if (!/^(image\/(jpeg|png|webp|gif)|video\/[\w.+-]+|audio\/[\w.+-]+)$/.test(x.mime) || !(x.size > 0 && x.size <= MAX_FILE)) return;

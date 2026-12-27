@@ -1,4 +1,4 @@
-# Secret Slambook
+# The Dark
 
 A two-person flirting room: slambook, card games and disappearing chat. Plain HTML, CSS and JavaScript with no build step.
 
@@ -6,6 +6,9 @@ A two-person flirting room: slambook, card games and disappearing chat. Plain HT
 - **Both people need the page open.** Messages sent while the other is away wait in the sender's tab. Closing the tab ends that side of the chat.
 - **Two seats per room**, protected by a PIN.
 - **Studio:** add `#studio` to the address. It holds saved rooms, custom questions and cards, and a prefilled slambook page, encrypted on that device only. It does not contain chats.
+- **Home screen:** `manifest.webmanifest` lets phones install it as "The Dark". Holding the rose on the home page also opens the studio.
+- **Pictures** in `img/` were rendered for this project, so there is no third-party artwork.
+- **GIFs** picked from the phone are sent unchanged; photos are shrunk and lose hidden data such as location.
 - Words and cards are in `js/decks.js`.
 
 Known limits: a direct connection can reveal each person's IP address to the other, and nothing can prevent screenshots.
