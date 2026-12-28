@@ -12,14 +12,14 @@ const EMBER = [glow('255,120,40'), glow('255,60,60'), glow('255,170,70')], NEON 
 const pinks = [0, 1, 2, 3].map((k) => img(`pink${k}`));
 // drift: what floats by. rise: goes up instead of tumbling down. smoke: tint. burst: what flies out when something happens.
 const LOOK = {
-  club: { drift: EMBER, rise: true, smoke: '255,190,190', burst: ['lips', 'chilli', 'heart'].map(img) },
+  club: { drift: EMBER, rise: true, smoke: '255,190,190', burst: ['devil', 'chilli', 'heart'].map(img) },
   neon: { drift: NEON, rise: true, smoke: '190,90,255', burst: [img('neon'), ...NEON] },
-  latex: { drift: [glow('255,40,50'), glow('225,225,240')], rise: true, smoke: '200,200,215', burst: ['cuffs', 'lips'].map(img) },
+  latex: { drift: [glow('255,40,50'), glow('225,225,240')], rise: true, smoke: '200,200,215', burst: ['cuffs', 'heart'].map(img) },
   satin: { drift: [glow('224,110,255'), glow('255,200,110')], rise: true, smoke: '190,140,255', burst: ['devil', 'aubergine'].map(img) },
   candy: { drift: ['heart', 'cherry', 'peach'].map(img), burst: ['heart', 'cherry', 'peach'].map(img) },
   diary: { drift: pinks, burst: pinks },
 };
-const look = () => LOOK[document.documentElement.dataset.theme] || LOOK.club;
+const look = () => LOOK[document.documentElement.dataset.theme] || LOOK.latex;
 const SMOKE = [0, 1, 2].map((k) => img(`smoke${k}`));
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -86,7 +86,8 @@ function paint() {
 }
 function tick(t) {
   frame = requestAnimationFrame(tick);
-  if (t - last < 30) return; // about 30 frames a second is plenty and saves battery
+  if (t - last < 30) return;
+  if (document.body.dataset.calm && !burst.length) { if (front.width) ctxF.clearRect(0, 0, W, H); last = t; return; } // nothing moves behind a chat // about 30 frames a second is plenty and saves battery
   const dt = Math.min(0.06, (t - last) / 1000);
   last = t;
   const up = look().rise;

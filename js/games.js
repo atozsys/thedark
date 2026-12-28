@@ -1,13 +1,13 @@
 // The games behind the tiles on the Play tab. State lives in memory only.
-import { lock } from './psi.js';
+import { lock, revive } from './psi.js';
 import { DAILY, WISHES, GUESSES, FORFEITS } from './decks.js';
 
 export const GAMES = {
   daily: ['candle', 'Question of the day'], match: ['heart', 'Secret match'], guess: ['devil', 'Guess my answer'],
-  spin: ['bottle', 'Spin the bottle'], touch: ['rings', 'Touch together'], owe: ['cuffs', 'I owe you'],
+  spin: ['bottle', 'Spin the bottle'], owe: ['cuffs', 'I owe you'],
 };
 
-export function createGames({ h, me, peerName, live, send, post, toast, shower, playable, pick, str, rid, tell, talk, room, still, store = null }) {
+export function createGames({ h, me, peerName, live, send, post, toast, shower, playable, pick, str, rid, tell, talk, room, still, store = null, event = () => {} }) {
   const them = me === 'h' ? 'g' : 'h';
   const box = Object.fromEntries(Object.keys(GAMES).map((k) => [k, h('div')]));
   const here = () => !!store || live(); // with an account, the other half can come later
@@ -59,7 +59,7 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
     if (d.mine != null) return [h('h3', {}, q), h('p', {}, h('b', {}, 'You: '), d.mine), h('p.dim', {}, `Sealed. It opens when ${peerName()} answers.`)];
     const t = h('textarea', { value: dailyDraft, maxLength: 600, 'aria-label': q, oninput: () => { dailyDraft = t.value; } });
     return [h('h3', {}, q), h('p.dim', {}, d.ready ? `${peerName()} already answered. Yours opens it.` : 'Neither of you sees the other until both have answered.'), t,
-      h('p', {}), h('button.primary', { onclick: () => { const v = t.value.trim(); if (!v) return toast('Write something first'); d.mine = v; push(k); draw('daily'); } }, 'Seal my answer')];
+      h('p', {}), h('button.primary', { onclick: () => { const v = t.value.trim(); if (!v) return toast('Write something first'); d.mine = v; push(k); event(d.ready ? 'daily-done' : 'daily'); draw('daily'); } }, 'Seal my answer')];
   }
 
   // ---- guess my answer ----
@@ -89,19 +89,23 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
     const list = (fn) => h('div.levels', {}, round.options.map((x, i) => h('button', { onclick: () => fn(i) }, x)));
     return answer == null
       ? [h('p.tag', {}, '1 of 2: your own answer'), h('h3', {}, round.q), list((i) => { answer = i; draw('guess'); })]
-      : [h('p.tag', {}, `2 of 2: what will ${peerName()} say?`), h('h3', {}, round.q), list((i) => { d.mine = `${answer}${i}`; push(`g:${round.id}`); draw('guess'); })];
+      : [h('p.tag', {}, `2 of 2: what will ${peerName()} say?`), h('h3', {}, round.q), list((i) => { d.mine = `${answer}${i}`; push(`g:${round.id}`); event(d.ready ? 'guess-done' : 'guess'); draw('guess'); })];
   }
 
   // ---- secret match ----
   const ticks = new Set();
-  let sealed = null, theirList = null, relocked = null, backTwice = null, busy = false, found = null;
+  let sealed = null, theirList = null, relocked = null, backTwice = null, busy = false, found = null, given = null;
+  const KEEP = `dark.match.${room}`;
+  if (store) try { const x = JSON.parse(localStorage.getItem(KEEP)); if (x) { sealed = revive(x); x.mixed.forEach(([id]) => id && ticks.add(id)); } } catch { /* tick again */ }
+  const share = () => { if (store) { store('m1', { list: sealed.list }); try { localStorage.setItem(KEEP, JSON.stringify(sealed.saved)); } catch { /* works until the app closes */ } } else send({ t: 'm1', list: sealed.list }); };
   async function seal() {
+    given = null;
     busy = true; draw('match');
     sealed = await lock(room, [...ticks].filter((id) => playable(WISHES).some((w) => w.id === id)), WISHES.length);
     busy = false; backTwice = null; found = null;
-    send({ t: 'm1', list: sealed.list }); give(); draw('match');
+    share(); event(theirList ? 'match-done' : 'match'); give(); draw('match');
   }
-  function give() { if (sealed && theirList) { relocked = sealed.relock(theirList); if (relocked) send({ t: 'm2', list: relocked, of: theirList[0] }); check(); } }
+  function give() { if (sealed && theirList) { relocked = sealed.relock(theirList); if (relocked) { const m = { list: relocked, of: theirList[0] }; if (store) { if (given !== m.of) { given = m.of; store('m2', m); } } else send({ t: 'm2', ...m }); } check(); } }
   function check() {
     if (!sealed || !relocked || !backTwice) return;
     const was = found;
@@ -125,6 +129,7 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
   }
 
   // ---- spin the bottle ----
+  let lastSpin = null;
   let spinState = null, angle = 0, spinTimer;
   const bottle = h('div.bottle', { 'aria-hidden': 'true' });
   function spinTo(s) {
@@ -137,11 +142,13 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
     requestAnimationFrame(() => { bottle.style.transform = `rotate(${angle}deg)`; });
     spinTimer = setTimeout(() => { spinState.spinning = false; if (s.who === me) navigator.vibrate?.(120); draw('spin'); }, still() ? 0 : 3700);
   }
+  let liveSpin = 0;
+  const theirSpin = (m, f) => ({ who: m.who, off: Math.max(-30, Math.min(30, Number(m.off) || 0)), text: playable([f]).length ? f.text : 'You get off easy this time.' });
   function spin() {
     const s = spinState, go = () => {
       const f = pick(playable(FORFEITS)) || FORFEITS[2];
       const x = { who: Math.random() < 0.5 ? me : them, off: Math.round(Math.random() * 50 - 25), i: FORFEITS.indexOf(f), text: f.text };
-      send({ t: 'spin', ...x }); spinTo(x);
+      send({ t: 'spin', ...x }); store?.('spin', { who: x.who, i: x.i, off: x.off, id: (lastSpin = rid()) }); event('spin'); spinTo(x);
     };
     const mine = s?.who === me;
     return [h('div.ring', {}, h('span', {}, peerName()), bottle, h('span', {}, 'You')),
@@ -149,40 +156,13 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
         mine && h('div.row', {}, h('button', { onclick: () => talk(`Forfeit: ${s.text}`) }, 'Do it in chat'),
           h('button', { onclick: () => { add(me, s.text); toast('Added to what you owe'); } }, 'Owe it instead'),
           h('button.plain', { onclick: () => { post({ kind: 'sys', text: 'A forfeit was skipped. No questions asked.' }); spinState = null; draw('spin'); } }, 'Skip'))),
-      need(), h('p', {}), h('button.primary', { disabled: !live() || !!s?.spinning, onclick: go }, s ? 'Spin again' : 'Spin')];
+      !here() && need(), h('p', {}), h('button.primary', { disabled: !here() || !!s?.spinning, onclick: go }, s ? 'Spin again' : 'Spin')];
   }
-
-  // ---- touch together ----
-  const mineDot = h('i.dot.mine'), theirDot = h('i.dot.theirs'), hint = h('p.dim', {}, '');
-  let my = null, their = null, theirAt = 0, lastSend = 0, since = 0, beat;
-  const place = (el, p) => { el.style.opacity = p ? 1 : 0; if (p) { el.style.left = `${p[0] * 100}%`; el.style.top = `${p[1] * 100}%`; } };
-  const pad = h('div.pad', { role: 'img', 'aria-label': 'Touch pad shared with your partner',
-    onpointerdown: (e) => { try { pad.setPointerCapture(e.pointerId); } catch { /* fine without it */ } move(e, true); },
-    onpointermove: (e) => { if (my) move(e); }, onpointerup: lift, onpointercancel: lift, oncontextmenu: (e) => e.preventDefault() }, theirDot, mineDot);
-  function move(e, first) {
-    const r = pad.getBoundingClientRect(), c = (v) => Math.min(1, Math.max(0, v));
-    my = [c((e.clientX - r.left) / r.width), c((e.clientY - r.top) / r.height)];
-    if (first || Date.now() - lastSend > 60) { lastSend = Date.now(); send({ t: 'touch', x: my[0], y: my[1] }); }
-    if (first) { clearInterval(beat); beat = setInterval(() => { if (my) send({ t: 'touch', x: my[0], y: my[1] }); feel(); }, 400); }
-    feel();
-  }
-  function lift() { my = null; clearInterval(beat); send({ t: 'touch' }); feel(); }
-  function feel() {
-    if (their && Date.now() - theirAt > 1500) their = null;
-    place(mineDot, my); place(theirDot, their);
-    const close = my && their && Math.hypot(my[0] - their[0], my[1] - their[1]) < 0.17;
-    if (close && !since) { since = Date.now(); navigator.vibrate?.([40, 60, 40]); }
-    if (!close) since = 0;
-    if (close && since > 0 && Date.now() - since > 1500) { since = Infinity; shower(); navigator.vibrate?.(300); }
-    pad.classList.toggle('together', !!close);
-    hint.textContent = close ? 'There you are.' : their ? `${peerName()} is touching. Find them.` : 'Press and hold. When your fingers meet, both phones glow.';
-  }
-  function touch() { feel(); return [need(), hint, pad, h('p.small.dim', {}, 'Buzzing works on Android. iPhones only glow.')]; }
 
   // ---- I owe you ----
   const owes = new Map(); // id -> { id, who, text, s: asked | ok | gone, v }
   const save = (x, patch) => { Object.assign(x, patch); x.v++; owes.set(x.id, x); send({ t: 'owe', x: { ...x } }); store?.(`o:${x.id}`, { ...x }); draw('owe'); };
-  function add(who, text) { const x = { id: rid(), who, text: str(text, 200), v: 0 }; save(x, { s: who === me ? 'ok' : 'asked' }); }
+  function add(who, text) { const x = { id: rid(), who, text: str(text, 200), v: 0 }; event('owe'); save(x, { s: who === me ? 'ok' : 'asked' }); }
   function onOwe(x, own) {
     if (!x || (!owes.has(x.id) && owes.size > 500)) return;
     const o = { id: str(x.id, 40), who: x.who === 'h' ? 'h' : 'g', text: str(x.text, 200), s: ['asked', 'ok', 'gone'].includes(x.s) ? x.s : 'asked', v: Math.trunc(Number(x.v)) || 0 };
@@ -208,15 +188,15 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
       h('p.small.dim', {}, store ? 'Kept until it is paid.' : 'The list lasts as long as the room is open. Screenshot anything worth a coffee.')];
   }
 
-  const views = { daily, match, guess, spin, touch, owe };
+  const views = { daily, match, guess, spin, owe };
   Object.keys(views).forEach((k) => box[k].replaceChildren(...[views[k]()].flat(3).filter(Boolean)));
   return {
     box,
-    draw: () => Object.keys(views).forEach((k) => { if (k !== 'touch' || !my) draw(k); }),
+    draw: () => Object.keys(views).forEach(draw),
     // After a (re)connection, offer whatever the other phone may have missed.
     sync() {
       for (const k of duo.keys()) push(k);
-      if (store) { if (sealed) { send({ t: 'm1', list: sealed.list }); give(); } return; }
+      if (store) return;
       if (round && get(`g:${round.id}`).theirs == null) send({ t: 'guess', id: round.id, i: round.i });
       if (sealed) { send({ t: 'm1', list: sealed.list }); give(); }
       for (const x of owes.values()) send({ t: 'owe', x });
@@ -237,9 +217,14 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
         const g = Number.isInteger(data?.i) && GUESSES[data.i], x = str(data?.id, 40);
         if (!g || x === round?.id || !/^[a-z0-9]{6,40}$/.test(x) || !playable([{ topics: [], ...g }]).length) return;
         round = { id: x, i: data.i, ...g }; answer = null; if (!own) tell('guess', `${peerName()} started Guess my answer`); draw('guess');
-      } else if (id.startsWith('o:')) onOwe(data, own);
+      } else if (id.startsWith('o:')) onOwe(data, own); else if (id.startsWith('spin:')) {
+        const f = FORFEITS[data?.i];
+        if (own || !f || !['h', 'g'].includes(data.who) || data.id === lastSpin) return;
+        lastSpin = data.id;
+        if (Date.now() - liveSpin > 6000) spinTo(theirSpin(data, f));
+      } else if (own) { if (id.startsWith('m2:') && data) given = data.of; } else if (id.startsWith('m1:') && data) this.receive({ t: 'm1', list: data.list }); else if (id.startsWith('m2:') && data) this.receive({ t: 'm2', list: data.list, of: data.of });
     },
-    stop() { clearInterval(beat); clearTimeout(spinTimer); },
+    stop() { clearTimeout(spinTimer); },
     receive(m) {
       switch (m.t) {
         case 'duo': onDuo(m); return true;
@@ -260,14 +245,8 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
           const f = FORFEITS[m.i];
           // Only known forfeits, and never above what this phone allows.
           if (!f || !['h', 'g'].includes(m.who)) return true;
-          spinTo({ who: m.who, off: Math.max(-30, Math.min(30, Number(m.off) || 0)), text: playable([f]).length ? f.text : 'You get off easy this time.' });
+          liveSpin = Date.now(); spinTo(theirSpin(m, f));
           tell('spin', `${peerName()} spun the bottle`); return true;
-        }
-        case 'touch': {
-          const p = [Number(m.x), Number(m.y)], first = !their;
-          their = p.every((v) => v >= 0 && v <= 1) ? p : null; theirAt = Date.now();
-          if (their && first) tell('touch', `${peerName()} is reaching out`);
-          feel(); setTimeout(feel, 1600); return true;
         }
         case 'owe': onOwe(m.x); return true;
         default: return false;

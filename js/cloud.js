@@ -84,7 +84,7 @@ export async function login(username, pass) {
 export async function logout(tell = true) {
   const t = me?.token;
   me = null; pairs.clear();
-  for (const k of Object.keys(localStorage)) if (k === STORE || k.startsWith('dark.draft.') || k.startsWith('dark.read.')) localStorage.removeItem(k);
+  for (const k of Object.keys(localStorage)) if (k === STORE || k === 'dark.pals' || k.startsWith('dark.match.') || k.startsWith('dark.draft.') || k.startsWith('dark.read.')) localStorage.removeItem(k);
   if (window.caches) await caches.delete('dark-files').catch(() => {});
   if (!tell || !t) return;
   try {
@@ -116,7 +116,7 @@ export function pairWith(p) {
     const names = [me.username, p.username].sort(), info = names.join('|');
     const abc = 'abcdefghijkmnpqrstuvwxyz23456789', who = names[0] === me.username ? 'h' : 'g';
     const word = async (x, n) => Array.from(await stretch(shared, `${info}|${x}`, n), (v) => abc[v % 32]).join('');
-    return { who, room: await word('room', 24), secret: hex(await stretch(shared, `${info}|secret`, 32)), pin: await word('pin', 24), cid: await word(`cid-${who}`, 20), key: await aes(await stretch(shared, `${info}|key`, 32)) };
+    return { who, room: await word('room', 24), live: await word('live', 24), secret: hex(await stretch(shared, `${info}|secret`, 32)), pin: await word('pin', 24), cid: await word(`cid-${who}`, 20), key: await aes(await stretch(shared, `${info}|key`, 32)) };
   })());
   return pairs.get(id);
 }
@@ -158,6 +158,12 @@ export async function news(friends) {
   return out;
 }
 const openAny = (key, who, s) => openJson(key, `m|${who}`, s);
+
+// ---------- live line ----------
+// Each side seals with its own letter, so a message cannot be bounced back to its sender.
+export const sealLive = (k, m) => sealJson(k.key, `live|${k.who}`, m);
+export const openLive = (k, x) => openJson(k.key, `live|${k.who === 'h' ? 'g' : 'h'}`, x);
+export const realtimeUrl = () => `${BASE.replace(/^http/, 'ws')}/realtime/v1/websocket?apikey=${KEY}&vsn=1.0.0`;
 
 // ---------- one chat ----------
 const PIECE = 2_000_000;

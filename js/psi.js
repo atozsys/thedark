@@ -20,7 +20,15 @@ export async function lock(room, ticks, size) {
   const order = new Uint32Array(rows.length);
   crypto.getRandomValues(order);
   const mixed = rows.map((r, i) => [order[i], r]).sort((a, b) => a[0] - b[0]).map(([, r]) => r);
+  return open(key, mixed);
+}
+// Lets a sealed match wait for days: kept on this phone only.
+export function revive(x) {
+  try { return open(BigInt('0x' + x.key), x.mixed.map(([id, v]) => ({ id, v: BigInt('0x' + v) }))); } catch { return null; }
+}
+function open(key, mixed) {
   return {
+    saved: { key: key.toString(16), mixed: mixed.map((r) => [r.id, r.v.toString(16)]) },
     list: mixed.map((r) => r.v.toString(16)),
     relock: (theirs) => (valid(theirs) ? theirs.map((x) => pow(BigInt('0x' + x), key).toString(16)) : null),
     // mineTwice: my list after they locked it too. theirsTwice: theirs after I did.

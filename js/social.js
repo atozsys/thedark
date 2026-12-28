@@ -1,18 +1,18 @@
 // Accounts, search, friend requests and the chat list.
-import { h, str, toast, sheet, dismiss, closeBtn, confirmBox, formData } from './ui.js';
+import { h, str, toast, sheet, dismiss, closeBtn, confirmBox, formData, banner } from './ui.js';
 import * as cloud from './cloud.js';
 import * as bell from './notify.js';
 import { STICKERS, THEMES } from './decks.js';
 
 export const BONDS = ['Friend', 'Best friend', 'Crush', 'Girlfriend', 'Boyfriend', 'Partner in crime', 'Life partner', 'Wife', 'Husband', 'Secret', 'Trouble', 'Ex'];
-const FACES = ['lips', 'devil', 'neon', 'cherry', 'heart', 'dice', 'rings', 'candle', 'cuffs', 'pinkrose', 'key', 'bottle'];
-export const face = (look, big) => h(`span.face${big ? '.big' : ''}.c${[0, 1, 2, 3, 4, 5].includes(look?.c) ? look.c : 0}`, { 'aria-hidden': 'true' }, h(`span.art.${FACES.includes(look?.a) ? look.a : 'lips'}`));
+const FACES = ['devil', 'neon', 'cherry', 'heart', 'dice', 'rings', 'candle', 'cuffs', 'pinkrose', 'key', 'bottle'];
+export const face = (look, big) => h(`span.face${big ? '.big' : ''}.c${[0, 1, 2, 3, 4, 5].includes(look?.c) ? look.c : 0}`, { 'aria-hidden': 'true' }, h(`span.art.${FACES.includes(look?.a) ? look.a : 'heart'}`));
 export const nameOf = (p) => str(p.mine?.nick, 30) || p.name;
 export const seenText = (s) => (s == null ? '' : s < 60 ? 'online' : s < 3600 ? `seen ${Math.floor(s / 60)}m ago` : s < 86400 ? `seen ${Math.floor(s / 3600)}h ago` : `seen ${Math.floor(s / 86400)}d ago`);
 const ago = (s) => (s == null ? '' : s < 60 ? 'now' : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`);
 const USER = /^[a-z][a-z0-9_]{2,19}$/;
 
-export function createSocial({ app, go, land, hero, secret, openChat, pickTheme, bellBtn, installBtn, oldRooms, inRoom, onPeople }) {
+export function createSocial({ app, go, land, hero, secret, openChat, pickTheme, bellBtn, installBtn, eventText, oldRooms, inRoom, onPeople }) {
   const found = new Map(); // people from the last searches, so opening one is instant
   let list = [], news = new Map(), loaded = false, trouble = null, view = null, timer, busy = false;
   const link = () => `${location.href.split('#')[0]}#@${cloud.me.username}`;
@@ -42,7 +42,7 @@ export function createSocial({ app, go, land, hero, secret, openChat, pickTheme,
       joining && h('p.small', {}, 'Write it down. It also locks your chats, so nobody can reset it for you, not even the admin.'),
       joining && h('label.check', {}, h('input', { type: 'checkbox', required: true, name: 'adult' }), 'I am 18 or older'), btn),
       h('p.swap', {}, joining ? 'Already in? ' : 'New here? ', h('button.plain', { onclick: () => welcome(!joining) }, joining ? 'Log in' : 'Create an account')),
-      oldRooms(), h('div.foot', {}, h('button.plain', { onclick: pickTheme }, 'Change the look'), h('button.plain', { onclick: () => { location.hash = 'quick'; } }, 'Quick room, no account')), installBtn()));
+      oldRooms(), installBtn(), h('div.foot', {}, h('button.plain', { onclick: pickTheme }, 'Change the look'), h('button.plain', { onclick: () => { location.hash = 'quick'; } }, 'Quick room, no account'))));
   }
 
   // ---------- data ----------
@@ -55,8 +55,17 @@ export function createSocial({ app, go, land, hero, secret, openChat, pickTheme,
       const l = await cloud.people(), n = await cloud.news(l.filter((p) => p.friends && !p.swapped));
       if (cloud.me?.username !== was) return;
       const count = (m, open) => [...m].reduce((s, [u, x]) => s + (u === open ? 0 : x.unread), 0), open = inRoom();
+      for (const p of l) {
+        const x = n.get(p.username), m = x?.last, key = `${p.username}|${m?.id || x?.seq}`;
+        if (p.username === open || !m || m.me || m.type !== 'call' || !(x.age < 60) || rung.has(key)) continue;
+        rung.add(key); navigator.vibrate?.([300, 150, 300]); bell.notify('Someone is calling'); banner(`${nameOf(p)} is calling you`, () => go(p.username), 'Answer');
+      }
       if (loaded) {
-        if (count(n, open) > count(news, open)) { bell.notify('New message'); if (open) toast('New message in another chat'); }
+        if (count(n, open) > count(news, open)) {
+          bell.notify('New message');
+          const p = l.find((q) => q.username !== open && (n.get(q.username)?.unread || 0) > (news.get(q.username)?.unread || 0));
+          if (p && view !== 'chats' && n.get(p.username).last?.type !== 'call') banner(line_(p, n.get(p.username)), () => go(p.username));
+        }
         if (l.filter((p) => p.asked_me && !p.friends).length > list.filter((p) => p.asked_me && !p.friends).length) { bell.notify('You have a request'); toast('Someone wants to connect'); }
       }
       list = l; news = n; loaded = true; trouble = null;
@@ -64,6 +73,7 @@ export function createSocial({ app, go, land, hero, secret, openChat, pickTheme,
     } catch (e) { trouble = e; draw(); } finally { busy = false; }
   }
   let turn = 0;
+  const rung = new Set(), line_ = (p, x) => (x.last?.kind === 'event' ? preview(x, p) : `${nameOf(p)}: ${preview(x, p)}`);
   function start() {
     const mine = ++turn;
     clearTimeout(timer);
@@ -74,11 +84,16 @@ export function createSocial({ app, go, land, hero, secret, openChat, pickTheme,
 
   // ---------- frame ----------
   let pane, tabs;
+  // Find people gets its own tab only until you have somebody to talk to.
+  function drawTabs() {
+    if (!tabs) return;
+    const waiting = list.filter((p) => p.asked_me && !p.friends).length, solo = !list.some((p) => p.friends), on = view === 'find' && !solo ? 'me' : view;
+    const tab = (id, text, n) => h('button', { 'aria-current': on === id ? 'page' : null, 'aria-selected': String(on === id), onclick: () => { location.hash = id === 'chats' ? '' : id; if (id === 'chats') go(); } }, text, n ? h('span.badge', {}, String(n)) : null);
+    tabs.replaceChildren(...[tab('chats', 'Chats', waiting), solo && loaded && tab('find', 'Find people'), tab('me', 'Me')].filter(Boolean));
+  }
   function frame(which, title, ...kids) {
     view = which;
-    const waiting = list.filter((p) => p.asked_me && !p.friends).length;
-    const tab = (id, text, n) => h('button', { 'aria-current': which === id ? 'page' : null, 'aria-selected': String(which === id), onclick: () => { location.hash = id === 'chats' ? '' : id; if (id === 'chats') go(); } }, text, n ? h('span.badge', {}, String(n)) : null);
-    tabs = h('nav.tabs', {}, tab('chats', 'Chats', waiting), tab('find', 'Find people'), tab('me', 'Me'));
+    tabs = h('nav.tabs'); drawTabs();
     pane = h('section.pane.scroll.enter', {}, h('div', {}, h('h1', {}, title), ...kids));
     app.replaceChildren(h('div.room.solo', {}, h('div.body', {}, pane), tabs));
   }
@@ -86,14 +101,16 @@ export function createSocial({ app, go, land, hero, secret, openChat, pickTheme,
 
   // ---------- chats ----------
   const listBox = h('div');
-  function preview(x) {
+  const said = (m) => (m.ttl === 'once' ? 'View once' : m.kind === 'file' ? { image: 'Photo', video: 'Video', audio: 'Voice note' }[str(m.mime).split('/')[0]] || 'File'
+    : m.kind === 'sticker' ? `Sticker: ${Object.hasOwn(STICKERS, m.text) ? STICKERS[m.text].text : ''}` : m.kind === 'sealed' ? 'Sealed question' : m.kind === 'card' ? `Sent a ${str(m.type, 10)} card` : m.fx === 'whisper' ? 'Whispered something' : str(m.text, 80));
+  function preview(x, p) {
     const m = x?.last;
     if (!m) return x?.seq ? 'Something new' : 'Say something first';
-    const t = m.ttl === 'once' ? 'View once' : m.kind === 'file' ? { image: 'Photo', video: 'Video', audio: 'Voice note' }[str(m.mime).split('/')[0]] || 'File'
-      : m.kind === 'sticker' ? `Sticker: ${Object.hasOwn(STICKERS, m.text) ? STICKERS[m.text].text : ''}` : m.kind === 'sealed' ? 'Sealed question' : m.kind === 'card' ? `Sent a ${str(m.type, 10)} card` : m.fx === 'whisper' ? 'Whispered something' : str(m.text, 80);
-    return `${m.me ? 'You: ' : ''}${t}`;
+    if (m.kind === 'event') return eventText(m, m.me, nameOf(p), x.age > 70) || 'Something new';
+    return `${m.me ? 'You: ' : ''}${said(m)}`;
   }
   function draw() {
+    drawTabs();
     if (view === 'person') return redrawPerson?.();
     if (view !== 'chats') return;
     const asks = list.filter((p) => !p.friends && p.asked_me), sent = list.filter((p) => !p.friends && !p.asked_me);
@@ -105,14 +122,14 @@ export function createSocial({ app, go, land, hero, secret, openChat, pickTheme,
         h('div.row', {}, h('button.primary', { onclick: () => connect(p) }, 'Accept'), h('button', { onclick: () => decline(p) }, 'Not now'))))),
       ...pals.map((p) => {
         const x = news.get(p.username);
-        return h('button.person', { onclick: () => go(p.username) }, face(p.look), h('span.grow', {}, h('b', {}, nameOf(p), p.mine.as && h('span.bond', {}, str(p.mine.as, 30))), h('small.cut', {}, p.swapped ? 'Security warning. Open to read it.' : preview(x))),
+        return h('button.person', { onclick: () => go(p.username) }, face(p.look), h('span.grow', {}, h('b', {}, nameOf(p), p.mine.as && h('span.bond', {}, str(p.mine.as, 30))), h('small.cut', {}, p.swapped ? 'Security warning. Open to read it.' : preview(x, p))),
           h('span.side', {}, h('small', {}, x?.age != null ? ago(x.age) : ''), x?.unread ? h('span.badge', {}, String(x.unread)) : p.seen != null && p.seen < 60 ? h('i.dotlive', { title: 'Online' }) : null));
       }),
       sent.length > 0 && h('div.asks', {}, h('h2', {}, 'Waiting for a yes'), sent.map((p) => line(p, null, () => go(p.username)))),
       loaded && !list.length && h('div.sheet', {}, h('h2', {}, 'It is quiet in here.'), h('p', {}, 'Search for a username, or send someone your link.'), h('div.row', {}, h('button.primary', { onclick: () => { location.hash = 'find'; } }, 'Find people'), h('button', { onclick: shareMe }, 'Share my link'))),
     ].filter(Boolean));
   }
-  function chats() { frame('chats', 'The Dark', bell.supported && !bell.allowed() && !bell.refused() ? h('div.nudge', {}, h('span', {}, 'Know when they write back.'), bellBtn()) : null, listBox); draw(); start(); }
+  function chats() { frame('chats', 'The Dark', installBtn(), bell.supported && !bell.allowed() && !bell.refused() ? h('div.nudge', {}, h('span', {}, 'Know when they write back.'), bellBtn()) : null, listBox); draw(); start(); }
   async function shareMe() {
     try { if (navigator.share) await navigator.share({ url: link() }); else { await navigator.clipboard.writeText(link()); toast('Link copied'); } } catch (e) { if (e.name !== 'AbortError') toast(`Your username is @${cloud.me.username}`); }
   }
@@ -132,7 +149,7 @@ export function createSocial({ app, go, land, hero, secret, openChat, pickTheme,
       } catch (e) { if (mine === n) out.replaceChildren(h('p.err', {}, cloud.says(e))); }
     };
     const box = h('input', { type: 'search', placeholder: 'Username or name', 'aria-label': 'Search people', autocapitalize: 'none', autocomplete: 'off', spellcheck: false, maxLength: 30, oninput: () => { clearTimeout(t); t = setTimeout(() => look(box.value.trim().replace(/^@/, '')), 300); } });
-    frame('find', 'Find people', box, h('p', {}), out, h('div.sheet.mine', {}, h('p', {}, 'Your username is ', h('b', {}, `@${cloud.me.username}`)), h('button', { onclick: shareMe }, 'Share my link')));
+    frame('find', 'Find people', list.some((p) => p.friends) && h('button.plain.back', { onclick: () => { location.hash = 'me'; } }, '← Me'), box, h('p', {}), out, h('div.sheet.mine', {}, h('p', {}, 'Your username is ', h('b', {}, `@${cloud.me.username}`)), h('button', { onclick: shareMe }, 'Share my link')));
     look(''); box.focus(); start();
   }
 
@@ -213,11 +230,12 @@ export function createSocial({ app, go, land, hero, secret, openChat, pickTheme,
     const faces = h('div.faces', {}, FACES.map((a) => h('button', { type: 'button', 'aria-label': `Picture: ${a}`, onclick: () => { if (look.a === a) look.c = ((look.c || 0) + 1) % 6; look.a = a; paint(); } }, h(`span.art.${a}`))));
     paint();
     frame('me', me.name, h('div', secret(), pic), h('p.dim.center', {}, `@${me.username}`),
+      h('div.menu', {}, h('button.primary', { onclick: () => { location.hash = 'find'; } }, 'Find people'), h('button', { onclick: shareMe }, 'Share my link'), installBtn()), h('h2.more', {}, 'My profile'),
       h('form', { onsubmit: async (e) => { const f = formData(e); await try_(async () => { await cloud.saveProfile({ name: f.name, bio: f.bio, look, hidden: !!f.hidden }); toast('Saved'); mine(); }); } },
         h('p.small.dim', {}, 'Pick a picture. Tap it again to change its colour.'), faces, h('label', {}, 'Name', h('input', { name: 'name', required: true, maxLength: 30, value: me.name })),
         h('label', {}, 'About you', h('textarea', { name: 'bio', maxLength: 140, rows: 2, value: me.bio || '' })),
         h('label.check', {}, h('input', { type: 'checkbox', name: 'hidden', checked: me.hidden }), 'Only people who type my exact username can find me'), h('p', {}), h('button.primary.wide', {}, 'Save')),
-      h('h2.more', {}, 'Settings'), h('div.menu', {}, h('button', { onclick: shareMe }, 'Share my link'), h('button', { onclick: pickTheme }, 'Change the look'), bellBtn(), installBtn(),
+      h('h2.more', {}, 'Settings'), h('div.menu', {}, h('button', { onclick: pickTheme }, 'Change the look'), bellBtn(),
         h('button', { onclick: password }, 'Change password'), h('button', { onclick: blocks }, 'Blocked people'), me.admin && h('button', { onclick: () => { location.hash = 'admin'; } }, 'Admin'),
         h('button', { onclick: () => confirmBox('Log out?', 'Your chats stay safe. You need your password to come back.', 'Log out', async () => { await cloud.logout(); reset(); location.hash = ''; go(); }) }, 'Log out'),
         h('button.plain', { onclick: erase }, 'Delete my account')),
@@ -259,5 +277,5 @@ export function createSocial({ app, go, land, hero, secret, openChat, pickTheme,
   }
 
   document.addEventListener('visibilitychange', () => { if (!document.hidden && cloud.me) refresh(); });
-  return { welcome, chats, find, mine, admin, open, connect, more, refresh, start, person, reset, closeView: () => { view = null; } };
+  return { preview: said, welcome, chats, find, mine, admin, open, connect, more, refresh, start, person, reset, closeView: () => { view = null; } };
 }

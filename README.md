@@ -13,7 +13,8 @@ A two-person flirting room: slambook, card games and disappearing chat. Plain HT
 - **Calls** ring first; the camera and microphone start only after that person answers.
 - **Friends** (`js/friends.js`): both people can save the room, names and PIN in their own browser, unencrypted, until site data is cleared. Messages are not saved.
 - **Notifications** (`js/notify.js`, `sw.js`) show no names or text, and work only while the page is still running in the background.
-- Words and cards are in `js/decks.js`.
+- Words and cards are in `js/decks.js`. The slambook's chapters and questions are in `js/book.js`.
+- **Slambook** (`js/slam.js`): each chapter stays sealed until both people finish it.
 
 Known limits: a direct connection can reveal each person's IP address to the other, and nothing can prevent screenshots.
 
@@ -26,7 +27,9 @@ Sign-in is a username and password, with no email or phone. `database/thedark.sq
 - The phones encrypt messages, files, slambook pages, game answers and labels before saving them (`js/cloud.js`). Each pair of friends shares a key that only their two accounts can work out. Usernames, names, bios, friend lists and times are readable in the database.
 - The password never leaves the phone. It also locks the account's private key, so a forgotten password cannot be reset.
 - Tables cannot be reached with the public key. Everything goes through functions that check a sign-in token or the chat's secret.
-- `js/sync.js` polls for changes. When both phones are connected directly, new messages show at once.
+- `js/sync.js` polls for changes. While both people have the chat open, `js/wire.js` keeps a live line through Supabase Realtime for typing, live games and call set-up. It is encrypted and not stored.
+- Calls between accounts go directly between the phones (`js/media.js`), or through a public relay when a network blocks that.
+- The numbers behind the profile picture are counted on each phone and saved encrypted (`t:h` and `t:g` rows).
 - `supabase/functions/thedark-push` rings a phone when the app is closed. The push is empty. Deploy it with JWT verification off.
 - Make someone admin in the SQL Editor: `select public.thedark_make_admin('username');`. Admins see accounts and reports, not chats.
 
