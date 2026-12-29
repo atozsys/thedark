@@ -1,4 +1,4 @@
-// The slambook's pages. Edit freely. {n} becomes the other person's name.
+// The slambook's pages. One question is one page. Edit freely, but keep the ids: saved answers use them. {n} becomes the other person's name.
 // Kinds: text (with optional quick answers), pick (one of), ab (this or that),
 // rate (1 to 10), date (birthday), sign (drawn with a finger).
 // level: the spice level that unlocks a chapter. topics: hidden when either person skips one of them.

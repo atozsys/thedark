@@ -255,7 +255,7 @@ function fromRow(r) {
     case 't': if (data) { if (mine) R.stat = { ...blankStat(), ...data, ...(R.statDirty ? R.stat : {}) }; else R.theirStat = data; } return;
     case 'tot': if (data && !mine && lvl(data.level) <= R.level && data.id !== R.tot?.id) { R.tot = { id: str(data.id, 40), a: str(data.a, 80), b: str(data.b, 80) }; drawPlay(); ping('tot'); } else if (data && mine && !R.tot) R.tot = { ...data }; return;
     case 'seal':
-      if (id.startsWith('sb.')) return R.slam.restore(r.id, r.body, data, mine);
+      if (/^s[bp]\./.test(id)) return R.slam.restore(r.id, r.body, data, mine);
       if (id === 't') return totRow(r.id.split(':')[2], r.body, data, mine);
       return R.games.restore(r.id, r.body, data, mine);
     case 'sr': case 'sq': case 'sa': return R.slam.restore(r.id, r.body, data, mine);
@@ -493,7 +493,7 @@ function about() {
     h('div.chips.center', {}, h('button', { onclick: () => { dismiss(); social.connect(p); } }, `Your ${str(p.mine.as, 30) || 'Friend'} · change`), p.note.as && h('span.bond', {}, `Calls you: ${str(p.note.as, 30)}`))),
   h('h3', {}, 'The two of you'), all ? h('div', {}, h('div.share', { role: 'img', 'aria-label': `You ${us}%, ${nm} ${100 - us}%` }, h('i', { className: `w${Math.round(us / 5) * 5}` })), h('div.ends', {}, h('span', {}, `You ${mine}`), h('span', {}, `${nm} ${theirs}`))) : h('p.dim', {}, 'Say something first. The numbers follow.'),
   h('div.stats', {}, box(all, 'messages'), box(days.size || (all ? 1 : 0), days.size > 1 ? 'days talking' : 'day talking'), box(streak, streak === 1 ? 'day in a row' : 'days in a row'), box(span(together), 'here together'), box(sum('plays'), 'games played'),
-    box(sum('photos') + sum('voice'), 'photos and voice notes'), box(book.match != null ? `${book.match}%` : `${book.open}/${book.all}`, book.match != null ? 'alike in the slambook' : 'slambook chapters open'), box(hour, 'your busiest hour'), box(mid(gaps.them), `${nm} replies in`), box(mid(gaps.me), 'you reply in'),
+    box(sum('photos') + sum('voice'), 'photos and voice notes'), box(book.match != null ? `${book.match}%` : `${book.open}/${book.all}`, book.match != null ? 'alike in the slambook' : 'slambook pages open'), box(hour, 'your busiest hour'), box(mid(gaps.them), `${nm} replies in`), box(mid(gaps.me), 'you reply in'),
     first.me + first.them > 1 && box(first.me === first.them ? 'Even' : first.me > first.them ? 'You' : nm, 'texts first more often')),
   h('div.menu', {}, h('button', { onclick: () => social.unfriend(p) }, `Unfriend ${nm}`)),
   Number.isFinite(since) && h('p.small.dim', {}, `Counting since ${new Date(since).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}.`), closeBtn());
@@ -510,13 +510,13 @@ const EVENTS = {
   tot: ['picked in This or that. Your turn.', 'picked in This or that', 'Pick', 'tot'], 'tot-done': ['picked in This or that. See if you match.', 'picked in This or that', 'See', 'tot'], 'tot-in': ['is at This or that. Join in.', 'went to This or that', 'Join', 'tot'],
   owe: ['added something to I owe you.', 'added something to I owe you', 'Look', 'owe'], 'owe-due': ['wants to cash in. Time to pay up.', 'asked to cash in', 'Pay up', 'owe'],
   'owe-done': ['says a debt is paid. Is it?', 'said a debt is paid', 'Check', 'owe'], 'owe-paid': ['agrees. Debt paid.', 'agreed a debt is paid', 'Look', 'owe'],
-  slam: ['finished a slambook chapter. Finish yours to open it.', 'finished a slambook chapter', 'Open', 'slam'], 'slam-done': ['finished it too. The chapter is open.', 'finished it too. The chapter is open.', 'Read', 'slam'],
+  slam: ['wrote in the slambook. Answer the page to read it.', 'wrote in the slambook', 'Open', 'slam'], 'slam-done': ['answered a slambook page you wrote. It is open.', 'answered a slambook page. It is open.', 'Read', 'slam'],
   ask: ['asked you something in the slambook.', 'asked something in the slambook', 'Answer', 'asks'], 'ask-done': ['answered your question in the slambook.', 'answered a slambook question', 'Read', 'asks'],
 };
 export const eventText = (m, me, name) => {
   const e = Object.hasOwn(EVENTS, m.type) ? m.type : null, x = str(m.text, 80);
   if (!e) return '';
-  return `${me ? 'You' : name} ${EVENTS[e][me ? 1 : 0]}${x && /^(slam|owe)/.test(e) ? ` (${x})` : ''}`;
+  return `${me ? 'You' : name} ${EVENTS[e][me ? 1 : 0]}${x && x[0] !== '#' && /^(slam|owe)/.test(e) ? ` (${x})` : ''}`;
 };
 const LIVE = { spin: 'spin-in', tot: 'tot-in' };
 function event(type, text = '') { if (R?.cloud) return post({ kind: 'event', type, text, ttl: 'keep' }); }
@@ -525,7 +525,7 @@ function follow(m) {
   if (!to) return;
   document.querySelector('.banner')?.remove();
   show('play');
-  if (to === 'slam' || to === 'asks') { openGame('slam'); if (to === 'asks') R.slam.openAsks(); else R.slam.openChapter(m.text); } else openGame(to);
+  if (to === 'slam' || to === 'asks') { openGame('slam'); if (to === 'asks') R.slam.openAsks(); else R.slam.openPage(m.text); } else openGame(to);
 }
 function boundaries() {
   const draft = { level: R.level, block: new Set(R.block) };
@@ -607,7 +607,7 @@ function buildPlay() {
   const room = R;
   R.games = createGames({ store: R.cloud ? (id, data, ttl) => { if (R === room) keepIt(id, data, ttl, true); } : null, h, me: R.o.role === 'host' ? 'h' : 'g', peerName: () => R.peer.name, realName, myName, live: () => R.live, send: (m) => !!R.link && send(m), post, toast, shower: (...a) => { if (!R?.loading) shower(...a); }, playable, lean, pick, str, rid,
     tell: tellGame, event, talk: (text) => { setReply({ text }); show('chat'); R.ui.input.focus(); }, room: R.o.room, still: isStill });
-  R.slam = createSlam({ who: R.cloud ? R.cloud.who : R.o.role === 'host' ? 'h' : 'g', name: () => R?.peer.name || '', level: playLevel, skips: (c) => (c.topics || []).some((t) => blocked().has(t)), unlock: () => boundaries(), rid, shower: (...a) => { if (!R?.loading) shower(...a); }, tell: event, send: (m) => !!R?.link && send(m),
+  R.slam = createSlam({ who: R.cloud ? R.cloud.who : R.o.role === 'host' ? 'h' : 'g', name: () => R?.peer.name || '', loading: () => !!R?.loading, level: playLevel, skips: (c) => (c.topics || []).some((t) => blocked().has(t)), unlock: () => boundaries(), rid, shower: (...a) => { if (!R?.loading) shower(...a); }, tell: event, send: (m) => !!R?.link && send(m),
     store: R.cloud ? (id, data) => { if (R === room) keepIt(id, data, null); } : null, wipe: (id) => room.sync.do(id, async () => { await room.cloud.del([id]); told(room); }),
     talk: (text) => { setReply({ text }); show('chat'); R.ui.input.focus(); }, draft: { load: () => JSON.parse(localStorage.getItem(draftKey())), save: (d) => { if (R?.cloud) try { localStorage.setItem(draftKey(), JSON.stringify(d)); } catch { /* the page still works */ } } } });
   const extra = {
@@ -626,8 +626,8 @@ function buildPlay() {
   R.ui.views.slam = h('div.game', { hidden: true }, h('button.plain.back', { onclick: () => openGame(null) }, '← All games'), R.slam.box);
   R.ui.book = h('button.book', { onclick: () => openGame('slam') });
   R.slam.onCover(() => {
-    const n = R.slam.counts(), text = n.turn ? `${R.peer.name} finished ${n.turn === 1 ? 'a chapter' : `${n.turn} chapters`}. Your turn.` : n.open ? `${n.open} of ${n.all} chapters open${n.match != null ? `. ${n.match}% alike.` : ''}` : n.mine ? `Sealed until ${R.peer.name} writes too` : `${n.all} chapters about you two. Sealed until you both write.`;
-    R.ui.book.replaceChildren(h('span.art.key'), h('span.grow', {}, h('b', {}, 'Slambook'), h('small', {}, text)), n.turn ? h('span.badge', {}, String(n.turn)) : '');
+    const n = R.slam.counts(), P = (x) => (x === 1 ? '1 page' : `${x} pages`), text = n.fresh ? `${P(n.fresh)} just opened. Read ${R.peer.name}'s answer.` : n.turn ? `${R.peer.name} answered ${P(n.turn)}. Your turn.` : n.wait ? `${P(n.wait)} waiting for ${R.peer.name}` : n.open ? `${n.open} of ${n.all} pages open${n.match != null ? `. ${n.match}% alike.` : ''}` : `${n.all} pages about you two. Answer one to see theirs.`;
+    R.ui.book.replaceChildren(h('span.art.key'), h('span.grow', {}, h('b', {}, 'Slambook'), h('small', {}, text)), n.turn + n.fresh ? h('span.badge', {}, String(n.turn + n.fresh)) : '');
   });
   R.slam.draw(true);
   R.ui.lobby = h('div', {}, R.ui.book, h('h2', {}, 'Truth, dare or flirt'), R.ui.deck, R.ui.tickets, R.ui.draft, R.ui.table, h('h2.more', {}, 'More trouble'), h('div.tiles', {}, Object.values(R.ui.tiles)));
