@@ -56,6 +56,10 @@ export const CHAPTERS = [
     pick('role', 'Pick a role play', 'Strangers in a bar', 'Boss and assistant', 'Doctor visit', 'Rock star and fan', 'Masks on', 'Not for me'), pick('spice', 'Add one thing', 'Blindfold', 'Handcuffs', 'Ice', 'Massage oil', 'A toy', 'A mirror'),
     pick('place', 'Where?', 'Hotel room', 'Back seat', 'Beach at night', 'Kitchen counter', 'Shower', 'Our own bed'), rate('kink', 'How kinky are you?', 'Vanilla', 'Call for help'), text('limit', 'A hard no for you, so {n} knows'), text('tonight', 'If {n} was here tonight...'),
   ] },
+  { id: 'filth', name: 'Dirty and weird', art: 'devil', line: 'No boundaries. You were warned.', level: 4, topics: ['touch', 'body'], qs: [
+    text('first', 'What would you do to {n} in the first sixty seconds?'), pick('mouth', 'Where does {n}\'s mouth go first?', 'Neck', 'Chest', 'Inner thigh', 'Straight to the point'), rate('loud', 'How loud do you get?', 'Library', 'Police called'), ab('d1', 'Give oral', 'Get oral'), ab('d2', 'Rough', 'Gentle'), ab('d3', 'Spank', 'Be spanked'),
+    text('weird', 'The weirdest thing that has ever turned you on'), text('word', 'The dirty word that works on you every time'), pick('done', 'Afterwards you...', 'Cuddle', 'Raid the fridge', 'Fall asleep instantly', 'Want round two'), rate('filthy', 'How filthy is your mind?', 'Freshly washed', 'Condemned'), text('order', 'One order {n} has to follow next time'),
+  ] },
   { id: 'last', name: 'The last page', art: 'rose', line: 'Sign it. That makes it official.', qs: [
     text('wish', 'A wish for {n}'), text('advice', 'One piece of advice for {n}'), text('forget', 'What should {n} never forget?'), pick('stamp', 'Stamp this friendship', 'Forever', 'Dangerous', 'Under review', 'Top secret', 'Best decision ever'),
     { id: 'sign', q: 'Sign here', t: 'sign' },

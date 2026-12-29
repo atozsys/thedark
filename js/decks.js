@@ -1,12 +1,17 @@
 // All the words live here. Edit freely.
 
-export const LEVELS = [
-  { name: 'Cheesy', blurb: 'Terrible pickup lines. Zero shame.' },
-  { name: 'Flirty', blurb: 'Teasing, winking, plausible deniability.' },
-  { name: 'Romantic', blurb: 'Soft voice. Long looks.' },
-  { name: '18+', blurb: 'Things you would not say out loud on a bus.' },
-  { name: 'No boundaries', blurb: 'The brave deck. Skip still works.' },
-];
+import { lvl } from './ui.js';
+export { CARDS, NEVER, BLANKS } from './cards.js';
+
+// The numbers are saved in chats and settings, so they stay as they were when there were five levels.
+// ui.js turns the old ones into these: 0 became 1, and 3 became 4.
+export const LEVELS = {
+  1: { name: 'Cheesy & flirty', blurb: 'Terrible pickup lines, teasing, plausible deniability.' },
+  2: { name: 'Romantic & deep', blurb: 'Soft voice, long looks, honest answers.' },
+  4: { name: '18+', blurb: 'No boundaries. Dirty, weird, everything. Skip still works.' },
+};
+// {n} in any text becomes the other person's name.
+export const fill = (text, name) => text.split('{n}').join(name);
 
 export const TOPICS = {
   exes: 'Exes',
@@ -15,100 +20,6 @@ export const TOPICS = {
   fantasy: 'Fantasies',
   photo: 'Selfies & voice notes',
 };
-
-const T = 'truth', D = 'dare', F = 'flirt';
-// [level, type, text, topics]
-export const CARDS = [
-  [0, T, 'What is the cheesiest thing you have ever done for a crush?'],
-  [0, T, 'Which movie couple are we, and which one of us is the problem?'],
-  [0, T, 'What is your most embarrassing autocorrect moment?'],
-  [0, T, 'What song would play when I walk into the room?'],
-  [0, D, 'Use your worst pickup line on me. I will rate the damage.'],
-  [0, D, 'Describe me using only five emojis.'],
-  [0, D, 'Write me a two-line poem. It must rhyme and it must be awful.'],
-  [0, D, 'Send a voice note saying my name like a movie trailer.', ['photo']],
-  [0, F, 'Are you a loading screen? Because I would happily wait for you.'],
-  [0, F, 'I was going to play it cool, but then you replied.'],
-  [0, F, 'Finish this line: "If you were a snack, you would be..."'],
-  [0, F, 'Give me a nickname. I am legally required to accept it.'],
-
-  [1, T, 'What did you notice about me first? Do not say my personality.', ['body']],
-  [1, T, 'Have you ever re-read our chats? Which part?'],
-  [1, T, 'What do I do that you pretend not to like?'],
-  [1, T, 'When did you last think about me at a bad time?'],
-  [1, D, 'Send a selfie of the exact face you are making right now.', ['photo']],
-  [1, D, 'Compliment me without using any adjectives.'],
-  [1, D, 'Say something that would make me put my phone down and blush.'],
-  [1, D, 'Text me like we just met at a party and you are trying hard.'],
-  [1, F, 'I have a theory that you are trouble. Prove me right.'],
-  [1, F, 'You have been on my mind all day. Pay rent.'],
-  [1, F, 'Finish this: "You would look really good..."', ['body']],
-  [1, F, 'Tell me one thing I could say that you could not resist.'],
-
-  [2, T, 'When did you first realise this was more than just talking?'],
-  [2, T, 'What small thing makes you feel wanted?'],
-  [2, T, 'What did you learn about love from your last relationship?', ['exes']],
-  [2, T, 'What would you want me to know but find hard to say?'],
-  [2, D, 'Describe our perfect evening, but stop just before the kiss.', ['touch']],
-  [2, D, 'Record a goodnight message I can fall asleep to.', ['photo']],
-  [2, D, 'Plan our first trip in exactly three sentences.'],
-  [2, D, 'Write the first line of our love story.'],
-  [2, F, 'If I were next to you right now, what would change?'],
-  [2, F, 'Tell me where your hand goes when we are walking together.', ['touch']],
-  [2, F, 'Pick a song. That is our slow dance.'],
-  [2, F, 'I like you best when... finish it for me and I will tell you if you are right.'],
-
-  [3, T, 'Where do you love to be kissed that nobody ever guesses?', ['touch']],
-  [3, T, 'What is your biggest turn-on that has nothing to do with looks?'],
-  [3, T, 'Have you ever had a dream about me you did not mention?', ['fantasy']],
-  [3, T, 'Slow and teasing, or impatient? Defend your answer.', ['touch']],
-  [3, D, 'Describe the kiss you would give me. Take your time.', ['touch']],
-  [3, D, 'Whisper something in a voice note you would never say in daylight.', ['photo']],
-  [3, D, 'Tell me what you would want me wearing on our next date. And why.', ['body']],
-  [3, D, 'Make me blush in one sentence. You get one attempt.'],
-  [3, F, 'We are alone and the lights go out. Your move.', ['touch']],
-  [3, F, 'Tell me what you would do if I leaned in and stopped an inch away.', ['touch']],
-  [3, F, 'Good behaviour is overrated. Convince me otherwise.'],
-  [3, F, 'What would I have to do to make you lose your train of thought?'],
-
-  [4, T, 'Tell me the thought about me you would never say out loud.', ['fantasy']],
-  [4, T, 'What have you always wanted to try but never asked anyone for?', ['fantasy']],
-  [4, T, 'What is the boldest thing you have ever done to get someone alone?', ['exes']],
-  [4, T, 'What is one rule you would break for me?'],
-  [4, D, 'Describe a night with me from the moment the door closes.', ['fantasy', 'touch']],
-  [4, D, 'Give me three instructions for the next time I see you.', ['touch']],
-  [4, D, 'Confess your most distracting thought from this week.', ['fantasy']],
-  [4, D, 'Write the message you would only send at 2 a.m.'],
-  [4, F, 'You have me for one hour, no interruptions. What is the plan?', ['fantasy']],
-  [4, F, 'Tell me exactly how you would get my attention across a crowded room.'],
-  [4, F, 'Who gives in first, you or me? Prove it.'],
-  [4, F, 'Tell me to stop being good. In your own words.'],
-  [3, T, 'What is the best kiss you have ever had, and what made it that good?', ['exes', 'touch']],
-  [3, T, 'What do you wear to bed when nobody is watching?', ['body']],
-  [3, D, 'Describe my hands on you using only three words.', ['touch']],
-  [3, F, 'Tell me the exact spot on your neck. I will remember it.', ['touch']],
-  [4, T, 'What was your last dirty dream about?', ['fantasy']],
-  [4, T, 'What is your favourite position, and why that one?'],
-  [4, T, 'What sound gives you away every time?'],
-  [4, T, 'Where is the riskiest place you have ever done it?', ['exes']],
-  [4, T, 'What turns you on that you would be embarrassed to type?', ['fantasy']],
-  [4, T, 'Morning, or the middle of the night? Be specific.'],
-  [4, T, 'Have you ever touched yourself thinking about me?', ['fantasy']],
-  [4, T, 'What should someone never do to you in bed?'],
-  [4, D, 'Send a voice note of the breath you would let out if I kissed your neck.', ['photo', 'touch']],
-  [4, D, 'Tell me what you would take off first. Then what I should do about it.', ['body']],
-  [4, D, 'Write the first five lines of our dirtiest story. I will write the next five.', ['fantasy']],
-  [4, D, 'Tell me, step by step, how to make you lose control.', ['touch']],
-  [4, D, 'Give me one order for tonight. I have to say yes or pay for it.', ['fantasy']],
-  [4, D, 'Describe my mouth on your body. Start at the top and go slowly.', ['touch', 'body']],
-  [4, D, 'Name three places in your home where you would want me.', ['fantasy']],
-  [4, F, 'I am behind you, hands on your waist. What happens next?', ['touch']],
-  [4, F, 'Slow and gentle, or up against the wall?', ['touch']],
-  [4, F, 'Tell me how you want to be woken up tomorrow.', ['touch']],
-  [4, F, 'You are not allowed to touch me for ten minutes. How long do you last?', ['touch']],
-  [4, F, 'Say one filthy thing in the most polite way you can.'],
-  [4, F, 'If I said "bedroom, now", what would you be wearing in two minutes?', ['body']],
-].map(([level, type, text, topics = []]) => ({ level, type, text, topics }));
 
 export const PAIRS = [
   [0, 'Bad joke', 'Bad dance move'], [0, 'Good morning text', 'Good night call'],
@@ -126,7 +37,12 @@ export const PAIRS = [
   [4, 'On top', 'Underneath'], [4, 'Dirty talk', 'No talking, just sounds'], [4, 'Tie me up', 'Let me tie you up', ['fantasy']], [4, 'Bed', 'Anywhere but the bed'],
   [4, 'Quick and urgent', 'Hours of teasing'], [4, 'Handcuffs', 'Silk scarf', ['fantasy']], [4, 'Watch me', 'Touch me', ['touch']], [4, 'Morning sex', 'Midnight sex'],
   [4, 'Lingerie', 'Nothing at all', ['body']], [4, 'Beg for it', 'Make me beg', ['fantasy']], [4, 'Marks where nobody sees', 'Marks where everybody sees', ['touch']], [4, 'Role play', 'Just us, no games', ['fantasy']],
-].map(([level, a, b, topics = []]) => ({ level, a, b, topics }));
+  [1, 'Kiss {n}', 'Annoy {n}', ['touch']], [1, 'Text {n} all day', 'Call {n} all night'], [1, 'Cook for {n}', 'Order in and lie about it'], [1, 'Flirt in public', 'Flirt in secret'], [1, 'Be chased', 'Do the chasing'], [1, 'Funny date', 'Fancy date'],
+  [2, 'Grow old with {n}', 'Stay young with {n}'], [2, 'Know the truth', 'Keep the peace'], [2, 'Be understood', 'Be adored'], [2, 'Hold hands', 'Hold eye contact', ['touch']], [2, 'Love deeply once', 'Love lightly often'], [2, 'Say it first', 'Hear it first'], [2, 'One perfect day', 'A thousand ordinary ones'],
+  [4, 'Tease {n}', 'Be teased by {n}'], [4, 'Go down on {n}', '{n} goes down on you', ['touch']], [4, 'Spank', 'Be spanked', ['touch']], [4, 'Fingers', 'Tongue', ['touch']], [4, 'Loud', 'Trying to be quiet'], [4, 'Car', 'Shower'], [4, 'From behind', 'Face to face'],
+  [4, 'Hair pulled', 'Neck held', ['touch']], [4, 'Edge for an hour', 'Finish three times', ['touch']], [4, 'Ice', 'Hot wax', ['fantasy']], [4, 'Watch {n} touch themselves', 'Be watched by {n}', ['fantasy']], [4, 'Strangers in a hotel bar', 'Caught by the boss', ['fantasy']], [4, 'Toy in public', 'Toy in bed', ['fantasy']],
+  [4, 'Whipped cream', 'Massage oil', ['touch']], [4, 'Socks on', 'Lights fully on'], [4, 'Dirty texts all day', 'One surprise at the door'], [4, 'Bite', 'Scratch', ['touch']], [4, 'Kitchen counter', 'Washing machine'], [4, 'Obey {n}', 'Command {n}', ['fantasy']], [4, 'Never kiss again', 'Never get oral again', ['touch']], [4, 'Sweaty and messy', 'Fresh from the shower', ['body']],
+].map(([level, a, b, topics = []]) => ({ level: lvl(level), a, b, topics }));
 
 export const MATCH = ['Same brain. Dangerous.', 'Matched. Get a room. Oh wait, you have one.', 'Suspiciously compatible.'];
 export const CLASH = ['Total disagreement. Kiss and make up.', 'Wrong answer, but keep talking.', 'Opposites attract. Allegedly.'];
@@ -165,26 +81,29 @@ export const EMOJI = '😏 😘 😍 🥰 😉 😈 🥵 🤤 💦 🔥 ❤️ �
 
 // One per day, the same for both phones. Kept mild enough for every level.
 export const DAILY = [
-  'What made you smile today that you have not told anyone?', 'If I turned up at your door right now, what are we doing?',
+  'What made you smile today that you have not told anyone?', 'If {n} turned up at your door right now, what are you two doing?',
   'What is one thing you want more of from me?', 'What did you nearly text me today?', 'Which song is today?',
   'What is the last thing you daydreamed about?', 'What would our Sunday morning look like?', 'What is your love language when you are tired?',
-  'Describe today as a film title. Then ours.', 'What is a compliment you never forgot?', 'What small thing do I do that gets you?',
+  'Describe today as a film title. Then ours.', 'What is a compliment you never forgot?', 'What small thing does {n} do that gets you?',
   'Where are we going first, and who forgets the tickets?', 'What are you quietly proud of this week?', 'What would you cook to impress me?',
-  'What is something you pretend not to care about?', 'What is your favourite memory of us so far?', 'What would you steal from my wardrobe?',
+  'What is something you pretend not to care about?', 'What is your favourite memory with {n} so far?', 'What would you steal from my wardrobe?',
   'What is a secret talent I have not seen yet?', 'What scares you a little about liking someone?', 'What were you like at sixteen?',
   'What should I know before our next date?', 'What is the most romantic thing that costs nothing?', 'Who said the last thing that made you blush?',
-  'What would you do with one free day and me?', 'What do your friends know about me?', 'What are you overthinking today?',
+  'What would you do with one free day and me?', 'What do your friends know about {n}?', 'What are you overthinking today?',
   'What is one rule for us?', 'What is your perfect goodnight message?', 'What do you want to be asked more often?', 'What are we celebrating next?',
 ];
 
-// Used instead from the 18+ level up. [level, question, topics]
+// Used instead at 18+. [level, question, topics]
 export const DAILY_HOT = [
-  [3, 'What did you think about in bed last night?'], [3, 'Where do you want to be kissed first today?', ['touch']], [3, 'What is the sexiest thing I have ever said to you?'],
+  [3, 'What did you think about in bed last night? Was {n} there?'], [3, 'Where do you want to be kissed first today?', ['touch']], [3, 'What is the sexiest thing I have ever said to you?'],
   [3, 'What outfit of mine should come with a warning?', ['body']], [3, 'What puts you in the mood faster than anything else?'], [3, 'Which part of your body gets too little attention?', ['body']],
-  [3, 'What would you do if we had one hour and a locked door?', ['fantasy']], [3, 'What is the hottest thing that is not sex?'], [3, 'When did you last want me at a very bad time?'],
+  [3, 'What would you do if we had one hour, a locked door and {n}?', ['fantasy']], [3, 'What is the hottest thing that is not sex?'], [3, 'When did you last want me at a very bad time?'],
   [3, 'Describe the perfect kiss, from start to finish.', ['touch']], [3, 'What would you like me to be better at?'], [3, 'What song belongs in the bedroom?'],
   [3, 'Which film scene would you act out with me?', ['fantasy']], [3, 'What is one thing you want us to try this month?', ['fantasy']], [3, 'What do you want to hear in your ear?'],
-].map(([level, q, topics = []]) => ({ level, q, topics }));
+  [4, 'What would you do to {n} if they were lying next to you right now?', ['touch']], [4, 'What did you last touch yourself to?', ['fantasy']], [4, 'Which part of {n} do you want in your mouth?', ['touch', 'body']], [4, 'What is one filthy thing {n} should say to you today?'], [4, 'Where in your home would you want {n} tonight?', ['fantasy']],
+  [4, 'How do you want {n} to finish you off?', ['touch']], [4, 'What is today\'s mood: gentle, rough or unspeakable?'], [4, 'What would you confess if {n} could not judge you?', ['fantasy']], [4, 'What is the weirdest thing that turned you on this week?'], [4, 'If {n} gave you one order tonight, what should it be?', ['fantasy']],
+  [4, 'What would you like {n} to wear, and for how long?', ['body']], [4, 'What is the best sex you can remember, in three sentences?', ['exes']], [4, 'What do you want done slower?', ['touch']], [4, 'What do you want done harder?', ['touch']], [4, 'Which toy, prop or food joins you and {n} this weekend?', ['fantasy']],
+].map(([level, q, topics = []]) => ({ level: lvl(level), q, topics }));
 
 // Ideas for a sealed question of your own. [level, question, topics]
 export const ASKS = [
@@ -193,7 +112,10 @@ export const ASKS = [
   [2, 'When did you know I was different?'], [2, 'What are you scared to tell me?'], [2, 'What do you miss about me when I am quiet?'],
   [3, 'What is the dirtiest thought you have had about me?', ['fantasy']], [3, 'What did you want to do the last time we met, and did not?', ['touch']], [3, 'What is your weak spot?', ['body']],
   [4, 'What would you let me do to you, no questions asked?', ['fantasy']], [4, 'What do you think about when you are alone in bed?', ['fantasy']], [4, 'What is the wildest thing you have done, and with whom?', ['exes']], [4, 'What do you want me to do to you first?', ['touch']],
-].map(([level, text, topics = []]) => ({ level, text, topics }));
+  [1, 'What would you do for a date with {n}?'], [1, 'What do you say about {n} when {n} is not there?'], [1, 'Who was the last person you flirted with, apart from {n}?'], [2, 'What do you need to hear from {n} today?'], [2, 'When did {n} last hurt you without knowing?'], [2, 'What do you see when you picture a future with {n}?'],
+  [4, 'What would you do to {n} with one hand tied behind your back?', ['fantasy']], [4, 'How do you touch yourself? Teach {n}.', ['touch']], [4, 'What is your dirtiest secret that {n} does not know?', ['fantasy']], [4, 'What noise do you want to get out of {n}?'], [4, 'Would you let {n} film you, if only the two of you ever saw it?', ['photo', 'fantasy']],
+  [4, 'What is the most shameful thing that ever got you off?', ['fantasy']], [4, 'Which of your holes, spots or corners has been neglected?', ['body']], [4, 'What would you want {n} to do while you are on the phone with somebody?', ['touch']],
+].map(([level, text, topics = []]) => ({ level: lvl(level), text, topics }));
 
 // "Am I...?" The No button runs away from all of them. [level, question, topics]
 export const AM_I = [
@@ -202,7 +124,9 @@ export const AM_I = [
   [2, 'Am I the first person you text?'], [2, 'Am I worth the wait?'], [2, 'Am I in your future?'], [2, 'Am I the one?'], [2, 'Am I allowed to miss you?'],
   [3, 'Am I making you blush?'], [3, 'Am I hard to resist?'], [3, 'Am I a good kisser?', ['touch']], [3, 'Am I in your dreams? The other kind.', ['fantasy']], [3, 'Am I distracting you?'],
   [4, 'Am I allowed in your bed?'], [4, 'Am I the best you ever had?', ['exes']], [4, 'Am I making you want it?'], [4, 'Am I on top tonight?'], [4, 'Am I allowed to undress you?', ['touch']], [4, 'Am I going to hear you beg?', ['fantasy']],
-].map(([level, text, topics = []]) => ({ level, text, topics }));
+  [1, 'Am I the best thing on your phone?'], [1, 'Am I a ten?'], [1, 'Am I allowed to keep you?'], [2, 'Am I easy to love?'], [2, 'Am I who you think of when it is late?'], [2, 'Am I safe with you?'], [2, 'Am I yours?'],
+  [4, 'Am I the reason you are wet or hard right now?', ['body']], [4, 'Am I sitting on your face tonight?', ['touch']], [4, 'Am I allowed to tie you up?', ['fantasy']], [4, 'Am I the one you think about with your hand down there?', ['fantasy']], [4, 'Am I going to make you scream?'], [4, 'Am I allowed to bite?', ['touch']], [4, 'Am I getting dessert in bed?'], [4, 'Am I the dirtiest person you know?'], [4, 'Am I allowed to watch?', ['fantasy']],
+].map(([level, text, topics = []]) => ({ level: lvl(level), text, topics }));
 
 // Ideas for the I owe you list. [level, text, topics]
 export const IOUS = [
@@ -211,7 +135,9 @@ export const IOUS = [
   [2, 'A handwritten letter'], [2, 'A slow dance'], [2, 'A long hug', ['touch']], [2, 'Breakfast in bed'],
   [3, 'A massage, 20 minutes', ['touch']], [3, 'A kiss anywhere I choose', ['touch']], [3, 'A shower for two', ['touch']], [3, 'A voice note to blush at', ['photo']],
   [4, 'One night, my rules', ['fantasy']], [4, 'A striptease', ['body']], [4, 'One fantasy, acted out', ['fantasy']], [4, 'Ten minutes of anything I ask', ['touch']], [4, 'You, blindfolded', ['fantasy']], [4, 'A wake-up call I will not forget', ['touch']],
-].map(([level, text, topics = []]) => ({ level, text, topics }));
+  [1, 'A dance in public'], [1, 'One very bad poem'], [1, 'The last slice, forever'], [2, 'One honest conversation, phones away'], [2, 'A day planned around me'], [2, 'A playlist with reasons'],
+  [4, 'Oral, on demand', ['touch']], [4, 'A lap dance, full song', ['body']], [4, 'One hour as my toy', ['fantasy']], [4, 'A dirty voice note at work', ['photo']], [4, 'A day without underwear', ['body']], [4, 'Five orders, no arguing', ['fantasy']], [4, 'A full-body oil massage, happy ending', ['touch']], [4, 'A spanking', ['touch']], [4, 'Being woken up with a mouth', ['touch']], [4, 'A quickie, wherever I say', ['fantasy']],
+].map(([level, text, topics = []]) => ({ level: lvl(level), text, topics }));
 
 // [level, id, label, topics]
 export const WISHES = [
@@ -222,7 +148,9 @@ export const WISHES = [
   [4, 'fantasy', 'Tell each other a fantasy', ['fantasy']],
   [3, 'shower', 'Shower together', ['touch']], [3, 'undress', 'Undress each other', ['touch']], [4, 'sext', 'Sexting tonight', ['fantasy']], [4, 'sex', 'Sex, the next time we meet'],
   [4, 'oral', 'Oral, giving or getting'], [4, 'tie', 'Tie up or be tied up', ['fantasy']], [4, 'toys', 'Try a toy together', ['fantasy']], [4, 'roleplay', 'Role play', ['fantasy']], [4, 'outdoors', 'Somewhere we could get caught', ['fantasy']],
-].map(([level, id, text, topics = []]) => ({ level, id, text, topics }));
+  [1, 'photo', 'Take silly photos together'], [2, 'talk', 'One night of only honest talk'], [2, 'family', 'Meet each other\'s people'], [2, 'label', 'Give this a name'], [4, 'spank', 'Spank or be spanked', ['touch']], [4, 'edge', 'Tease until begging', ['touch']], [4, 'watch', 'Watch each other touch themselves', ['fantasy']],
+  [4, 'mirror', 'Do it in front of a mirror', ['fantasy']], [4, 'hotel', 'A hotel night with no sleep'], [4, 'food', 'Bring food to bed', ['touch']], [4, 'anal', 'Try something at the back', ['fantasy']], [4, 'porn', 'Watch something dirty together', ['fantasy']],
+].map(([level, id, text, topics = []]) => ({ level: lvl(level), id, text, topics }));
 
 export const GUESSES = [
   [0, 'My perfect first date?', ['Street food walk', 'Fancy dinner', 'Arcade fight', 'Rooftop and talking']],
@@ -247,7 +175,11 @@ export const GUESSES = [
   [4, 'What is my number?', ['None of your business', 'Fewer than you think', 'More than you think', 'I stopped counting']],
   [4, 'Which fantasy is mine?', ['Strangers in a bar', 'Tied up', 'Almost caught', 'All night in a hotel']],
   [4, 'What finishes me?', ['Your voice', 'Your hands', 'Your mouth', 'The way you look at me']],
-].map(([level, q, options]) => ({ level, q, options }));
+  [1, 'What would I do with a free evening and you?', ['Feed you', 'Tease you', 'Beat you at a game', 'Fall asleep on you']], [1, 'My worst flirting habit?', ['Bad jokes', 'Replying too fast', 'Pretending not to care', 'Staring']], [1, 'What do I check first in a photo of you?', ['Eyes', 'Smile', 'Outfit', 'Who else is in it']],
+  [2, 'What do I need after a bad day?', ['A hug', 'To be left alone', 'To talk it all out', 'Food and silence']], [2, 'What am I most afraid of in love?', ['Being left', 'Being bored', 'Not being enough', 'Losing myself']], [2, 'How do I say sorry?', ['With words', 'With food', 'With a joke', 'Badly, three days later']], [2, 'When do I miss you most?', ['Morning', 'In a crowd', 'Late at night', 'Five minutes after goodbye']],
+  [4, 'Where do I want your mouth?', ['Neck', 'Chest', 'Inner thigh', 'Between my legs']], [4, 'How loud am I?', ['Silent', 'Heavy breathing', 'The neighbours know', 'The next town knows']], [4, 'How do I like it?', ['Slow and deep', 'Hard and fast', 'Teased first', 'All of it, in order']], [4, 'Favourite position?', ['On top', 'Underneath', 'From behind', 'Whatever is quickest']],
+  [4, 'How many rounds do I want?', ['One good one', 'Two', 'Three', 'Until someone cries']], [4, 'Which toy would I pick?', ['Vibrator', 'Handcuffs', 'Blindfold', 'You are the toy']], [4, 'How often do I touch myself?', ['Daily', 'Weekly', 'Now and then', 'I am doing it now']], [4, 'What would I beg for?', ['Your tongue', 'Your fingers', 'To finish', 'I do not beg']], [4, 'My weirdest turn-on?', ['A smell', 'A voice', 'Being told off', 'You do not want to know']],
+].map(([level, q, options]) => ({ level: lvl(level), q, options }));
 
 export const FORFEITS = [
   [0, 'Send a voice note singing one line of a love song', ['photo']], [0, 'Change your nickname for me and explain it'], [0, 'You owe me a coffee'],
@@ -259,7 +191,10 @@ export const FORFEITS = [
   [3, 'Describe what you would do to my neck', ['touch']], [3, 'Ten minutes of massage, owed on demand', ['touch']], [4, 'Take one thing off. Say what it was.', ['body']],
   [4, 'Record ten seconds of you saying what you want', ['photo']], [4, 'Tell me your favourite position and defend it'], [4, 'You obey me for five minutes, starting now', ['fantasy']],
   [4, 'Confess the last time you thought about me in bed', ['fantasy']], [4, 'Describe tonight, if I was there. Leave nothing out.', ['fantasy']],
-].map(([level, text, topics = []]) => ({ level, text, topics }));
+  [1, 'Send {n} your worst selfie', ['photo']], [1, 'Say something nice about {n} in a terrible accent', ['photo']], [1, 'Let {n} pick your profile picture for a day', ['photo']], [2, 'Tell {n} something you have never told anyone'], [2, 'Name three moments with {n} you would live again'], [2, 'Write {n} a goodnight text worth keeping'],
+  [4, 'Tell {n} what you would do with your tongue, in detail', ['touch']], [4, 'Moan for {n} in a voice note', ['photo']], [4, 'Take off your underwear and tell {n} when it is done', ['body']], [4, 'Beg {n} for something filthy', ['fantasy']], [4, 'Describe {n} naked, from memory or imagination', ['body']], [4, 'You owe {n} ten minutes of oral', ['touch']],
+  [4, 'Tell {n} how you touch yourself, step by step', ['touch']], [4, 'Spank yourself once and describe the sound', ['touch']], [4, 'Let {n} ask three filthy questions. No skipping.'], [4, 'Write {n} a one-star review of the worst sex you ever had', ['exes']], [4, 'Tell {n} which rule you would let them break', ['fantasy']], [4, 'Say the dirtiest word you know to {n}, very slowly', ['photo']], [4, 'You are not allowed to finish until {n} says so, today only', ['fantasy']],
+].map(([level, text, topics = []]) => ({ level: lvl(level), text, topics }));
 
 export const THEMES = {
   latex: { name: 'Black latex', bar: '#0a0a0b', hero: 'cuffs' }, club: { name: 'Dark club', bar: '#1c0a10', hero: 'devil' }, neon: { name: 'Neon nights', bar: '#0b0716', hero: 'neon' },
@@ -277,4 +212,6 @@ export const LINES = [
   [3, 'I have thoughts. None of them are polite.'], [3, 'Tell me to behave. See what happens.'], [3, 'Lights off, phone brightness down. Now talk to me.'],
   [4, 'Give me one good reason to stop thinking about you like that.'], [4, 'Pick a number from 1 to 3. No, you do not get to know what it is for.'],
   [3, 'Your voice does things to me. Send me some of it.'], [4, 'I am in bed. You are not. Fix that.'], [4, 'Tell me what you would do to me first. I have time.'], [4, 'I had a dream about you. It was not a clean one.'],
-].map(([level, text]) => ({ level, text, topics: [] }));
+  [1, 'I would say something clever, but you are distracting.'], [1, 'Are you busy, or are you mine for ten minutes?'], [2, 'Tell me something true. I will trade you one.'], [2, 'I saved you a place in my day. Come and sit.'], [2, 'What was heavy today? Put some of it here.'],
+  [4, 'I am not wearing much. Ask me what is left.'], [4, 'I know exactly where my mouth would start.'], [4, 'Say please and I will tell you what my other hand is doing.'], [4, 'I want you against a wall. Any wall. Pick one.'], [4, 'How long can you be teased before you beg? I have all night.'],
+].map(([level, text]) => ({ level: lvl(level), text, topics: [] }));

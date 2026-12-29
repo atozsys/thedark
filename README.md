@@ -12,7 +12,8 @@ A two-person flirting room: slambook, card games and disappearing chat. Plain HT
 - **Secret match** (`js/psi.js`) compares ticks without sending them in readable form. It assumes both people use this page unmodified.
 - **Friends** (`js/friends.js`): both people can save the room, names and PIN in their own browser, unencrypted, until site data is cleared. Messages are not saved.
 - **Notifications** (`js/notify.js`, `sw.js`) only say "You have a new message", without names or text. Each phone or computer turns them on for itself.
-- Words and cards are in `js/decks.js`. The slambook's chapters and questions are in `js/book.js`.
+- **iPhone:** installed from Safari with Share, Add to Home Screen. Notifications need iOS 16.4 and only work from the installed app.
+- Truth, dare and flirt cards, Never have I ever and Fill in the blank are in `js/cards.js`; other words are in `js/decks.js`. `{n}` becomes the other person's name. The slambook's chapters and questions are in `js/book.js`.
 - **Slambook** (`js/slam.js`): each chapter stays sealed until both people finish it.
 
 Known limits: a direct connection can reveal each person's IP address to the other, and nothing can prevent screenshots.

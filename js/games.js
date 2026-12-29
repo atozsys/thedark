@@ -1,13 +1,14 @@
 // The games behind the tiles on the Play tab. State lives in memory only.
 import { lock, revive } from './psi.js';
-import { DAILY, DAILY_HOT, IOUS, WISHES, GUESSES, FORFEITS } from './decks.js';
+import { DAILY, DAILY_HOT, IOUS, WISHES, GUESSES, FORFEITS, NEVER, BLANKS, fill } from './decks.js';
 
 export const GAMES = {
+  never: ['chilli', 'Never have I ever'], blank: ['envelope', 'Fill in the blank'],
   daily: ['candle', 'Question of the day'], match: ['heart', 'Secret match'], guess: ['devil', 'Guess my answer'],
   spin: ['bottle', 'Spin the bottle'], owe: ['cuffs', 'I owe you'],
 };
 
-export function createGames({ h, me, peerName, live, send, post, toast, shower, playable, lean, pick, str, rid, tell, talk, room, still, store = null, event = () => {} }) {
+export function createGames({ h, me, peerName, realName, myName, live, send, post, toast, shower, playable, lean, pick, str, rid, tell, talk, room, still, store = null, event = () => {} }) {
   const them = me === 'h' ? 'g' : 'h';
   const box = Object.fromEntries(Object.keys(GAMES).map((k) => [k, h('div')]));
   const here = () => !!store || live(); // with an account, the other half can come later
@@ -28,10 +29,12 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
     send({ t: 'duo', k, s: 'ready' });
     if (d.ready) send({ t: 'duo', k, s: 'show', v: d.mine });
   };
-  const gameOf = (k) => (k.startsWith('day:') ? 'daily' : 'guess');
+  const KEYS = /^(day:\d{1,6}|[gnb]:[a-z0-9]{6,40})$/;
+  const gameOf = (k) => ({ d: 'daily', g: 'guess', n: 'never', b: 'blank' })[k[0]];
+  const named = (text) => fill(text, realName());
   function onDuo(m) {
     const k = str(m.k, 60);
-    if (!/^(day:\d{1,6}|g:[a-z0-9]{6,40})$/.test(k) || (!duo.has(k) && duo.size > 400)) return;
+    if (!KEYS.test(k) || (!duo.has(k) && duo.size > 400)) return;
     const d = get(k);
     if (m.s === 'ready') {
       const news = !d.ready;
@@ -40,8 +43,10 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
       else if (news) tell(gameOf(k), `${peerName()} answered. Your turn.`);
     } else if (m.s === 'show' && d.mine != null && d.theirs == null) {
       if (gameOf(k) === 'guess' && !/^[0-3]{2}$/.test(m.v)) return;
+      if (gameOf(k) === 'never' && !/^[01]$/.test(m.v)) return;
       d.ready = true; d.theirs = str(m.v, 600);
       if (gameOf(k) === 'guess') score(d);
+      if (gameOf(k) === 'never') { sins.me += d.mine === '1'; sins.them += d.theirs === '1'; }
       tell(gameOf(k), 'Both answers are in'); shower();
     }
     draw(gameOf(k));
@@ -51,7 +56,7 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
   const today = () => Math.floor(Date.now() / 864e5);
   let dailyDraft = '';
   function daily() {
-    const n = today(), hot = lean(DAILY_HOT), k = `day:${hot.length ? 1e5 + n : n}`, d = get(k), q = hot.length ? hot[n % hot.length].q : DAILY[n % DAILY.length];
+    const n = today(), hot = lean(DAILY_HOT), k = `day:${hot.length ? 1e5 + n : n}`, d = get(k), q = named(hot.length ? hot[n % hot.length].q : DAILY[n % DAILY.length]);
     if (d.mine != null && d.theirs != null) {
       return [h('h3', {}, q), h('div.entry', {}, h('p', {}, h('b', {}, `${peerName()}: `), d.theirs), h('p.dim', {}, h('b', {}, 'You: '), d.mine)),
         h('button', { onclick: () => talk(`${q} — ${d.theirs}`) }, 'Reply in chat'), h('p.small.dim', {}, 'A new one arrives tomorrow.')];
@@ -90,6 +95,60 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
     return answer == null
       ? [h('p.tag', {}, '1 of 2: your own answer'), h('h3', {}, round.q), list((i) => { answer = i; draw('guess'); })]
       : [h('p.tag', {}, `2 of 2: what will ${peerName()} say?`), h('h3', {}, round.q), list((i) => { d.mine = `${answer}${i}`; push(`g:${round.id}`); event(d.ready ? 'guess-done' : 'guess'); draw('guess'); })];
+  }
+
+  // ---- never have I ever, fill in the blank ----
+  // The same sealed round: one line, an answer each, both open together.
+  const DECKS = { never: NEVER, blank: BLANKS }, sins = { me: 0, them: 0 }, rounds = {}, used = new Set();
+  let blankDraft = '';
+  const keyOf = (g) => `${g[0]}:${rounds[g].id}`;
+  function begin(g) {
+    const all = lean(DECKS[g]); if (!all.length) return toast('Nothing left at these settings');
+    let pool = all.filter((x) => !used.has(x)); if (!pool.length) { all.forEach((x) => used.delete(x)); pool = all; }
+    const p = pick(pool), r = { id: rid(), i: DECKS[g].indexOf(p) };
+    used.add(p); rounds[g] = { ...r, ...p }; blankDraft = '';
+    send({ t: 'round', g, ...r }); store?.(`round.${g}`, r); draw(g);
+  }
+  function onRound(g, m, own) {
+    const p = Object.hasOwn(DECKS, g) && Number.isInteger(m?.i) && DECKS[g][m.i], id = str(m?.id, 40);
+    if (!p || id === rounds[g]?.id || !/^[a-z0-9]{6,40}$/.test(id) || !playable([p]).length) return;
+    used.add(p); rounds[g] = { id, i: m.i, ...p }; if (g === 'blank') blankDraft = '';
+    if (!own) tell(g, `${peerName()} started ${GAMES[g][1]}`);
+    draw(g);
+  }
+  const next = (g, label) => h('button.primary', { disabled: !here(), onclick: () => begin(g) }, label);
+  const settle = (g, v) => { const d = get(keyOf(g)); d.mine = v; push(keyOf(g)); event(d.ready ? `${g}-done` : g); draw(g); };
+  const waiting = (g) => [h('p.dim', {}, `Sealed. It opens when ${peerName()} answers.`), h('button.plain', { onclick: () => begin(g) }, 'Try another one')];
+  function never() {
+    const r = rounds.never;
+    if (!r) return [h('p.dim', {}, 'Answer honestly. Both answers open together.'), !here() && need(), next('never', 'Start a round')];
+    const d = get(keyOf('never')), q = `Never have I ever ${named(r.text)}.`, title = h('h3', {}, q);
+    if (d.mine == null) return [title, d.ready && h('p.tag', {}, `${peerName()} has answered. Your turn.`), h('div.pair', {}, h('button', { onclick: () => settle('never', '1') }, 'I have'), h('button', { onclick: () => settle('never', '0') }, 'Never')), h('p', {}), h('button.plain', { onclick: () => begin('never') }, 'Skip this one')];
+    if (d.theirs == null) return [title, h('p', {}, h('b', {}, 'You: '), d.mine === '1' ? 'I have' : 'Never'), ...waiting('never')];
+    const a = d.mine === '1', b = d.theirs === '1';
+    return [title, h('p', {}, a && b ? 'You have both done it. Compare notes.' : a ? `Only you have. ${peerName()} wants details.` : b ? `Only ${peerName()} has. Ask for the story.` : 'Neither of you. Yet.'),
+      h('p.dim', {}, `Guilty so far: you ${sins.me}, ${peerName()} ${sins.them}.`),
+      h('div.row', {}, next('never', 'Next round'), h('button', { onclick: () => talk(q) }, 'Talk about it'))];
+  }
+  const holes = (text) => text.split('____').length - 1;
+  function blank() {
+    const r = rounds.blank;
+    if (!r) return [h('p.dim', {}, 'You both finish the same sentence in secret, then read them side by side.'), !here() && need(), next('blank', 'Start a round')];
+    const d = get(keyOf('blank')), q = named(r.text), n = holes(q);
+    // Answers travel as a JSON list, one entry per gap.
+    const words = (v) => { try { const l = JSON.parse(v); return Array.isArray(l) ? l.map((x) => str(x, 120)) : []; } catch { return []; } };
+    // Read in the writer's own voice, so each sentence names the other person.
+    const filled = (v, name) => { const w = words(v); return h('p', {}, fill(r.text, name).split('____').flatMap((x, i) => (i ? [h('b.gap', {}, w[i - 1] || '...'), x] : [x]))); };
+    const title = h('h3', {}, q);
+    if (d.mine != null && d.theirs != null) {
+      return [h('div.entry', {}, h('p.tag', {}, peerName()), filled(d.theirs, myName()), h('p.tag', {}, 'You'), filled(d.mine, realName())),
+        h('div.row', {}, next('blank', 'Next round'), h('button', { onclick: () => talk(`${q} — ${words(d.theirs).join(', ')}`) }, 'Reply in chat'))];
+    }
+    if (d.mine != null) return [filled(d.mine, realName()), ...waiting('blank')];
+    const old = words(blankDraft), boxes = Array.from({ length: n }, (_, i) => h('input', { value: old[i] || '', maxLength: 120, placeholder: n > 1 ? `Gap ${i + 1}` : 'Your ending', 'aria-label': `Gap ${i + 1} of ${n}`, autocomplete: 'off', oninput: () => { blankDraft = JSON.stringify(boxes.map((b) => b.value)); } }));
+    return [title, d.ready && h('p.tag', {}, `${peerName()} has answered. Yours opens it.`),
+      h('form.blanks', { onsubmit: (e) => { e.preventDefault(); const v = boxes.map((b) => b.value.trim()); if (v.some((x) => !x)) return toast(n > 1 ? 'Fill every gap' : 'Write something first'); document.activeElement?.blur(); settle('blank', JSON.stringify(v)); } }, boxes,
+        h('div.row', {}, h('button.primary', {}, 'Seal it'), h('button.plain', { type: 'button', onclick: () => begin('blank') }, 'Skip this one')))];
   }
 
   // ---- secret match ----
@@ -143,10 +202,12 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
     spinTimer = setTimeout(() => { spinState.spinning = false; if (s.who === me) navigator.vibrate?.(120); draw('spin'); }, still() ? 0 : 3700);
   }
   let liveSpin = 0;
-  const theirSpin = (m, f) => ({ who: m.who, off: Math.max(-30, Math.min(30, Number(m.off) || 0)), text: playable([f]).length ? f.text : 'You get off easy this time.' });
+  // The forfeit names whoever did not lose.
+  const doom = (f, who) => fill(f.text, who === me ? realName() : myName());
+  const theirSpin = (m, f) => ({ who: m.who, off: Math.max(-30, Math.min(30, Number(m.off) || 0)), text: playable([f]).length ? doom(f, m.who) : 'You get off easy this time.' });
   function go() {
     const f = pick(lean(FORFEITS)) || FORFEITS[2];
-    const x = { who: Math.random() < 0.5 ? me : them, off: Math.round(Math.random() * 50 - 25), i: FORFEITS.indexOf(f), text: f.text };
+    const x = { who: Math.random() < 0.5 ? me : them, off: Math.round(Math.random() * 50 - 25), i: FORFEITS.indexOf(f) }; x.text = doom(f, x.who);
     send({ t: 'spin', ...x }); store?.('spin', { who: x.who, i: x.i, off: x.off, id: (lastSpin = rid()) }); event('spin'); spinTo(x);
   }
   function spin() {
@@ -210,7 +271,7 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
       !store && h('p.small.dim', {}, 'The list lasts as long as the room is open. Screenshot anything worth a coffee.')];
   }
 
-  const views = { daily, match, guess, spin, owe };
+  const views = { never, blank, daily, match, guess, spin, owe };
   Object.keys(views).forEach((k) => box[k].replaceChildren(...[views[k]()].flat(3).filter(Boolean)));
   return {
     box,
@@ -220,22 +281,23 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
       for (const k of duo.keys()) push(k);
       if (store) return;
       if (round && get(`g:${round.id}`).theirs == null) send({ t: 'guess', id: round.id, i: round.i });
+      for (const g of Object.keys(rounds)) if (get(keyOf(g)).theirs == null) send({ t: 'round', g, id: rounds[g].id, i: rounds[g].i });
       if (sealed) { send({ t: 'm1', list: sealed.list }); give(); }
       for (const x of owes.values()) send({ t: 'owe', x });
     },
     // Someone new sat down (or they left): forget what belonged to the previous guest.
-    forget() { duo.clear(); round = null; owes.clear(); ticks.clear(); sealed = theirList = relocked = backTwice = found = spinState = null; wins.me = wins.them = wins.of = 0; Object.keys(views).forEach(draw); },
+    forget() { duo.clear(); round = null; delete rounds.never; delete rounds.blank; sins.me = sins.them = 0; blankDraft = ''; owes.clear(); ticks.clear(); sealed = theirList = relocked = backTwice = found = spinState = null; wins.me = wins.them = wins.of = 0; Object.keys(views).forEach(draw); },
     // One saved row, on opening the chat or when it changes.
     restore(id, body, data, own) {
       if (id.startsWith('seal:')) {
         const k = id.slice(5, -2);
-        if (!/^(day:\d{1,6}|g:[a-z0-9]{6,40})$/.test(k) || body === null) return;
+        if (!KEYS.test(k) || body === null) return;
         const d = get(k);
         if (own) { if (d.mine == null && typeof data === 'string') { d.mine = data; d.saved = true; draw(gameOf(k)); } } else {
           if (!d.ready) onDuo({ k, s: 'ready' });
           if (data != null) onDuo({ k, s: 'show', v: data });
         }
-      } else if (id.startsWith('round:')) {
+      } else if (id.startsWith('round.')) onRound(id.slice(6, -2), data, own); else if (id.startsWith('round:')) {
         const g = Number.isInteger(data?.i) && GUESSES[data.i], x = str(data?.id, 40);
         if (!g || x === round?.id || !/^[a-z0-9]{6,40}$/.test(x) || !playable([{ topics: [], ...g }]).length) return;
         round = { id: x, i: data.i, ...g }; answer = null; if (!own) tell('guess', `${peerName()} started Guess my answer`); draw('guess');
@@ -255,6 +317,7 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
           if (!g || id === round?.id || !/^[a-z0-9]{6,40}$/.test(id) || !playable([{ topics: [], ...g }]).length) return true;
           round = { id, i: m.i, ...g }; answer = null; tell('guess', `${peerName()} started Guess my answer`); draw('guess'); return true;
         }
+        case 'round': onRound(str(m.g, 10), m, false); return true;
         case 'm1': if (Array.isArray(m.list)) {
           if (theirList && theirList.join() === m.list.join()) { give(); return true; }
           theirList = m.list.slice(0, 40).map((x) => str(x, 512)); relocked = backTwice = null;

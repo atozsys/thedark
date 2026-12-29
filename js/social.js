@@ -117,8 +117,9 @@ export function createSocial({ app, go, land, hero, secret, openChat, pickTheme,
         h('div.row', {}, h('button.primary', { onclick: () => connect(p) }, 'Accept'), h('button', { onclick: () => decline(p) }, 'Not now'))))),
       ...pals.map((p) => {
         const x = news.get(p.username);
-        return h('button.person', { onclick: () => go(p.username) }, face(p.look), h('span.grow', {}, h('b', {}, nameOf(p), p.mine.as && h('span.bond', {}, str(p.mine.as, 30))), h('small.cut', {}, p.swapped ? 'Security warning. Open to read it.' : preview(x, p))),
-          h('span.side', {}, h('small', {}, x?.age != null ? ago(x.age) : ''), x?.unread ? h('span.badge', {}, String(x.unread)) : p.seen != null && p.seen < 60 ? h('i.dotlive', { title: 'Online' }) : null));
+        return h('div.pal', {}, h('button.person', { onclick: () => go(p.username) }, face(p.look), h('span.grow', {}, h('b', {}, nameOf(p), p.mine.as && h('span.bond', {}, str(p.mine.as, 30))), h('small.cut', {}, p.swapped ? 'Security warning. Open to read it.' : preview(x, p))),
+          h('span.side', {}, h('small', {}, x?.age != null ? ago(x.age) : ''), x?.unread ? h('span.badge', {}, String(x.unread)) : p.seen != null && p.seen < 60 ? h('i.dotlive', { title: 'Online' }) : null)),
+          h('button.plain.ic', { 'aria-label': `Options for ${nameOf(p)}`, title: 'Unfriend, block or report', onclick: () => more(p) }, icon('dots')));
       }),
       sent.length > 0 && h('div.asks', {}, h('h2', {}, 'Waiting for a yes'), sent.map((p) => line(p, null, () => go(p.username)))),
       loaded && !list.length && h('div.sheet', {}, h('h2', {}, 'It is quiet in here.'), h('p', {}, 'Search for a username, or send someone your link.'), h('div.row', {}, h('button.primary', { onclick: () => { location.hash = 'find'; } }, 'Find people'), h('button', { onclick: shareMe }, 'Share my link'))),
@@ -180,16 +181,17 @@ export function createSocial({ app, go, land, hero, secret, openChat, pickTheme,
     sheet(h('h2', {}, `What is ${p.name} to you?`), chips, own, h('p', {}), h('label', {}, 'Nickname (only you see it)', nick), h('label.check', {}, show, 'Let them see what I call them'), h('p', {}), btn, closeBtn('Cancel'));
   }
   const decline = (p) => confirmBox(`Say no to ${p.name}?`, 'They are not told. They could ask again.', 'Say no', () => try_(async () => { await cloud.unfriend(p.username); await refresh(); go(); }));
+  const unfriend = (p) => confirmBox(`Unfriend ${nameOf(p)}?`, 'You both lose this chat. The messages, photos, slambook and games are deleted for good.', 'Unfriend', () => cut(p, false));
   function more(p) {
     sheet(h('h2', {}, nameOf(p)), h('div.menu', {},
-      p.friends && h('button', { onclick: () => confirmBox(`Remove ${nameOf(p)}?`, 'You both lose this chat. The messages, photos, slambook and games are deleted for good.', 'Remove', () => cut(p, false)) }, 'Remove friend and delete the chat'),
+      p.friends && h('button', { onclick: () => unfriend(p) }, 'Unfriend and delete the chat'),
       h('button', { onclick: () => confirmBox(`Block ${nameOf(p)}?`, 'They cannot find you or ask again. Any chat between you is deleted for good.', 'Block', () => cut(p, true)) }, 'Block'),
       h('button', { onclick: () => report(p) }, 'Report')), closeBtn());
   }
   const cut = (p, block) => try_(async () => {
     go(); // leaves the chat first, so nothing is written back
     if (p.friends) { const r = new cloud.Room(await cloud.pairWith(p)); await r.open(); await r.burnAll(); await r.forgetFiles(() => true); }
-    await cloud.unfriend(p.username, block); await refresh(); toast(block ? 'Blocked' : 'Removed');
+    await cloud.unfriend(p.username, block); await refresh(); toast(block ? 'Blocked' : 'Unfriended');
   });
   function report(p) {
     sheet(h('h2', {}, `Report ${p.name}`), h('p.dim', {}, 'The admin sees what you write here, and never your chats.'),
@@ -279,5 +281,5 @@ export function createSocial({ app, go, land, hero, secret, openChat, pickTheme,
   }
 
   document.addEventListener('visibilitychange', () => { if (!document.hidden && cloud.me) refresh(); });
-  return { preview: said, welcome, chats, find, mine, admin, open, connect, more, refresh, start, person, reset, closeView: () => { view = null; } };
+  return { preview: said, welcome, chats, find, mine, admin, open, connect, more, unfriend, refresh, start, person, reset, closeView: () => { view = null; } };
 }

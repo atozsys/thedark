@@ -10,7 +10,7 @@ import * as cloud from './cloud.js';
 import { createSync } from './sync.js';
 import { createSocial, face, nameOf, seenText } from './social.js';
 import { shower, setStill, isStill, repaint } from './fx.js';
-import { LEVELS, TOPICS, CARDS, PAIRS, MATCH, CLASH, METER, DODGES, ASKS, AM_I, STICKERS, EMOJI, THEMES, EFFECTS, LINES } from './decks.js';
+import { LEVELS, TOPICS, CARDS, PAIRS, MATCH, CLASH, METER, DODGES, ASKS, AM_I, STICKERS, EMOJI, THEMES, EFFECTS, LINES, fill } from './decks.js';
 
 function setTheme(t) {
   if (!Object.hasOwn(THEMES, t)) t = 'latex';
@@ -37,6 +37,7 @@ const theme = () => document.documentElement.dataset.theme;
 const hero = (props = {}) => h('div.hero', { 'aria-hidden': 'true', ...props });
 
 // Chrome on Android hands us its own install prompt; everyone else gets the two taps explained.
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent));
 let installer = null;
 const asApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const hideInstall = () => document.querySelectorAll('.install').forEach((b) => { b.hidden = true; });
@@ -44,9 +45,9 @@ addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installer =
 addEventListener('appinstalled', () => { installer = null; hideInstall(); toast('Installed. Look for The Dark on your home screen.'); });
 async function getApp() {
   if (installer) { const i = installer; installer = null; i.prompt(); return void await i.userChoice; }
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent)), android = /Android/.test(navigator.userAgent);
-  const steps = ios ? ['Open this page in Safari.', 'Tap the Share button.', 'Tap “Add to Home Screen”, then Add.'] : android ? ['Open this page in Chrome.', 'Tap the three dots at the top right.', 'Tap “Add to Home screen” or “Install app”.'] : ['Open this page on your phone, in Chrome or Safari.', 'Tap Download the app there.', 'On this computer: use the install icon at the right of the address bar.'];
-  sheet(h('img.appicon', { src: 'img/icon-192.png', alt: '' }), h('h2', {}, 'Download the app'), h('ol', {}, steps.map((x) => h('li', {}, x))), h('p.small.dim', {}, 'It opens full screen from its own icon. No app store needed, and it updates by itself.'), closeBtn('Got it'));
+  const android = /Android/.test(navigator.userAgent);
+  const steps = IOS ? ['Open this page in Safari.', 'Tap the Share button (a square with an arrow). If you do not see it, tap the three dots first.', 'Scroll down, tap “Add to Home Screen”, then Add.', 'Open The Dark from its new icon and log in once more. The app keeps its own login.', 'Turn on notifications inside the app.'] : android ? ['Open this page in Chrome.', 'Tap the three dots at the top right.', 'Tap “Add to Home screen” or “Install app”.'] : ['Open this page on your phone, in Chrome or Safari.', 'Tap Download the app there.', 'On this computer: use the install icon at the right of the address bar.'];
+  sheet(h('img.appicon', { src: 'img/icon-192.png', alt: '' }), h('h2', {}, IOS ? 'Get the app on your iPhone' : 'Download the app'), h('ol', {}, steps.map((x) => h('li', {}, x))), h('p.small.dim', {}, 'It opens full screen from its own icon. No app store needed, and it updates by itself.'), closeBtn('Got it'));
 }
 const installBtn = () => (asApp ? null : h('button.install', { onclick: () => { if (modal.open) dismiss(); getApp(); } }, icon('get'), 'Download the app'));
 
@@ -102,7 +103,9 @@ function home() {
     h('div.foot', {}, themeBtn(), h('button.plain', { onclick: () => { clearHash(); route(); } }, cloud.me ? 'Back to my chats' : 'Log in or sign up')), installBtn()));
 }
 
-const savedRooms = (title) => { const mine = friends.all(); return mine.length ? h('div.sheet.friends', {}, h('h2', {}, title), mine.map((f) => h('div.item', {}, h('b', {}, f.friend), h('button.primary', { 'aria-label': `Open chat with ${f.friend}`, onclick: () => enter(friends.entry(f)) }, 'Open chat')))) : null; };
+const savedRooms = (title) => { const mine = friends.all(); return mine.length ? h('div.sheet.friends', {}, h('h2', {}, title), mine.map((f) => h('div.item', {}, h('b', {}, f.friend), h('button.primary', { 'aria-label': `Open chat with ${f.friend}`, onclick: () => enter(friends.entry(f)) }, 'Open chat'), h('button.plain.ic', { 'aria-label': `Unfriend ${f.friend}`, title: 'Unfriend', onclick: () => forgetFriend(f, () => route()) }, icon('bin'))))) : null; };
+
+const forgetFriend = (f, then) => confirmBox(`Unfriend ${f.friend}?`, 'They come off your list on this phone. You would need the link and PIN to come back.', 'Unfriend', () => { friends.remove(f.room); toast('Removed'); then?.(); });
 
 function gate(inv, error, name = '') {
   setTheme(inv.theme);
@@ -199,7 +202,7 @@ function startSync() {
     failed: (key, e) => { if (e.kind !== 'gone') toast(e.kind === 'full' ? cloud.says(e) : 'That could not be saved'); if (R === room && key.startsWith('m:')) { const m = R.msgs.get(key.slice(2)); if (m) { m.failed = true; drawMsg(m.id); } } },
   });
 }
-const ORDER = (r) => (r.id.startsWith('p:') ? 0 : r.id.startsWith('m:') ? 1 : /^(tot|round):/.test(r.id) ? 2 : r.mine ? 3 : 4);
+const ORDER = (r) => (r.id.startsWith('p:') ? 0 : r.id.startsWith('m:') ? 1 : /^(tot:|round[:.])/.test(r.id) ? 2 : r.mine ? 3 : 4);
 // Rows from the database: everything on opening, then only what changed.
 function fromCloud(rows, first) {
   const list = first ? [...rows].sort((a, b) => ORDER(a) - ORDER(b) || (ORDER(a) === 1 ? b.age_s - a.age_s || (a.data?.at || 0) - (b.data?.at || 0) : a.seq - b.seq)) : [...rows].sort((a, b) => ORDER(a) - ORDER(b) || a.seq - b.seq);
@@ -311,8 +314,11 @@ function hello() {
 
 const playLevel = () => (R.peer.level == null ? R.level : Math.min(R.level, R.peer.level));
 const blocked = () => new Set([...R.block, ...R.peer.block]);
-// At 18+ and above, the mild ones step aside.
-const lean = (list) => { const p = playable(list), l = playLevel(), hot = p.filter((c) => c.level >= (l > 3 ? 3 : 2)); return l > 2 && hot.length ? hot : p; };
+// At 18+, the mild ones step aside.
+const lean = (list) => { const p = playable(list), hot = p.filter((c) => c.level > 2); return hot.length ? hot : p; };
+// Names for the cards. A nickname is private, so anything they might read uses the name they chose.
+const realName = () => R?.person?.name || R?.peer.name || '';
+const myName = () => R?.o.name || '';
 const playable = (list) => { const b = blocked(), l = playLevel(); return list.filter((c) => c.level <= l && !(c.topics || []).some((t) => b.has(t))); };
 
 function closeRoom() {
@@ -383,7 +389,7 @@ function menu() {
     go('Change the look', pickTheme, THEMES[theme()].name), go(isStill() ? 'Turn the motion on' : 'Calm the motion', () => setStill(!isStill())),
     bellBtn(), installBtn(),
     !R.cloud && friends.all().length ? go('My people', () => { const l = () => { closeRoom(); clearHash(); home(); }; if (R.msgs.size) confirmBox('Close this chat?', 'Your copy of the messages goes. Theirs stays until the timers end.', 'Close it', l); else l(); }) : null,
-    go('Burn the chat on both phones', askBurn), R.cloud ? go('Remove, block or report', () => social.more(R.person)) : go('Leave room', leave)),
+    go('Burn the chat on both phones', askBurn), R.cloud && go(`Unfriend ${R.peer.name}`, () => social.unfriend(R.person)), R.cloud ? go('Block or report', () => social.more(R.person)) : friends.find(R.o.room) && go(`Unfriend ${R.peer.name}`, () => forgetFriend(friends.find(R.o.room), () => { closeRoom(); clearHash(); home(); })), !R.cloud && go('Leave room', leave)),
   h('p.small.dim', {}, 'Timers cannot stop a screenshot.'), closeBtn());
 }
 function timers() {
@@ -398,7 +404,7 @@ function profile() {
     h('div.menu', {},
       kept ? null : h('button.primary', { disabled: !R.met, onclick: () => { dismiss(); befriend(); } }, 'Add as friend'),
       bellBtn(), h('button', { onclick: () => { dismiss(); boundaries(); } }, 'Spice level'),
-      kept && h('button', { onclick: () => confirmBox(`Remove ${who}?`, 'They come off your list on this phone. You would need the link and PIN to come back.', 'Remove', () => { friends.remove(R.o.room); toast('Removed'); }) }, 'Remove friend')),
+      kept && h('button', { onclick: () => forgetFriend(kept) }, 'Unfriend')),
     h('p.small.dim', {}, kept ? 'Saved on this phone until you clear the browser data. No link needed: just open The Dark.' : 'Saves this room and its PIN on both phones, if they agree. No more daily links. Messages are still never saved.'), closeBtn());
 }
 function keep() {
@@ -428,9 +434,10 @@ async function bellOn() {
   if (ok) { if (modal.open) dismiss(); toast('Notifications are on'); } else bellSheet();
 }
 function bellSheet() {
-  const phone = /Android|iPhone|iPad|iPod/.test(navigator.userAgent), where = phone ? 'phone' : 'computer';
+  const phone = IOS || /Android/.test(navigator.userAgent), where = phone ? 'phone' : 'computer';
   const list = (...l) => h('ol', {}, l.map((x) => h('li', {}, x)));
-  const body = !bell.supported ? [h('p', {}, /iPhone|iPad/.test(navigator.userAgent) ? 'On iPhone, download the app to your home screen first and open it from there.' : 'This browser cannot show notifications. Try Chrome, Edge or Firefox.')]
+  const body = !bell.supported ? [h('p', {}, IOS ? (asApp ? 'Notifications need iOS 16.4 or newer. Update your iPhone in Settings, General, Software Update.' : 'On iPhone and iPad, add the app to your home screen first and open it from there.') : 'This browser cannot show notifications. Try Chrome, Edge or Firefox.')]
+    : bell.refused() && IOS ? [h('p', {}, 'They are blocked. Open Settings, Notifications, The Dark, and turn on Allow Notifications. Then reopen the app.')]
     : bell.refused() ? [h('p', {}, 'Your browser is blocking them for this page. To allow them:'), phone ? list('Tap the icon to the left of the address at the top.', 'Tap Permissions, then Notifications.', 'Allow them, then reload this page.') : list('Click the icon to the left of the address at the top.', 'Set Notifications to Allow.', 'Reload this page.')]
       : bell.allowed() ? [h('p', {}, `On for this ${where}. It only says you have a new message, never who or what.`), h('div.menu', {}, h('button.primary', { onclick: async () => { await bell.test(); toast('Sent. It should show on your screen now.'); } }, 'Show me a test'),
         h('button', { onclick: async () => { await bell.off(); bellShow(); dismiss(); toast(`Notifications are off on this ${where}`); if (!R && cloud.me && !location.hash) social.chats(); } }, 'Turn off')),
@@ -488,12 +495,15 @@ function about() {
   h('div.stats', {}, box(all, 'messages'), box(days.size || (all ? 1 : 0), days.size > 1 ? 'days talking' : 'day talking'), box(streak, streak === 1 ? 'day in a row' : 'days in a row'), box(span(together), 'here together'), box(sum('plays'), 'games played'),
     box(sum('photos') + sum('voice'), 'photos and voice notes'), box(book.match != null ? `${book.match}%` : `${book.open}/${book.all}`, book.match != null ? 'alike in the slambook' : 'slambook chapters open'), box(hour, 'your busiest hour'), box(mid(gaps.them), `${nm} replies in`), box(mid(gaps.me), 'you reply in'),
     first.me + first.them > 1 && box(first.me === first.them ? 'Even' : first.me > first.them ? 'You' : nm, 'texts first more often')),
+  h('div.menu', {}, h('button', { onclick: () => social.unfriend(p) }, `Unfriend ${nm}`)),
   Number.isFinite(since) && h('p.small.dim', {}, `Counting since ${new Date(since).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}.`), closeBtn());
 }
 // ---------- things that happen, shown in the chat ----------
 // code: [what they see, what you see, the button, where it goes]
 const EVENTS = {
   daily: ['answered the question of the day. Answer it to see theirs.', 'answered the question of the day', 'Answer', 'daily'], 'daily-done': ['answered the question of the day too. Both are open.', 'answered too. Both are open.', 'Read', 'daily'],
+  never: ['answered Never have I ever. Have you?', 'answered Never have I ever', 'Answer', 'never'], 'never-done': ['answered Never have I ever too. See who is guilty.', 'answered too. See who is guilty.', 'See', 'never'],
+  blank: ['filled in the blank. Fill yours to read it.', 'filled in the blank', 'Fill in', 'blank'], 'blank-done': ['filled in theirs too. Read them side by side.', 'filled in yours too', 'Read', 'blank'],
   guess: ['played Guess my answer. Go and guess what they said.', 'played Guess my answer', 'Play', 'guess'], 'guess-done': ['guessed your answer. See how well they know you.', 'made your guess', 'See', 'guess'],
   match: ['sealed a secret match. Tick yours to see if you agree.', 'sealed a secret match', 'Tick yours', 'match'], 'match-done': ['sealed theirs too. See if you matched.', 'sealed yours too', 'See', 'match'],
   spin: ['spun the bottle. See who it picked.', 'spun the bottle', 'Look', 'spin'], 'spin-in': ['is at Spin the bottle. Join in.', 'went to Spin the bottle', 'Join', 'spin'],
@@ -519,7 +529,7 @@ function follow(m) {
 }
 function boundaries() {
   const draft = { level: R.level, block: new Set(R.block) };
-  const levels = h('div.levels', {}, LEVELS.map((l, i) => h('button', { 'aria-pressed': i === draft.level, className: i === draft.level ? 'on' : '', onclick: (e) => {
+  const levels = h('div.levels', {}, Object.entries(LEVELS).map(([k, l]) => [+k, l]).map(([i, l]) => h('button', { 'aria-pressed': i === draft.level, className: i === draft.level ? 'on' : '', onclick: (e) => {
     draft.level = i;
     [...levels.children].forEach((b) => { b.className = b === e.currentTarget ? 'on' : ''; b.setAttribute('aria-pressed', b === e.currentTarget); });
   } }, l.name, h('small', {}, l.blurb))));
@@ -540,7 +550,7 @@ function boundaries() {
 const TICKETS = { truth: 'key', dare: 'dice', flirt: 'devil' };
 function drawCard(type) {
   const l = playLevel();
-  const mine = (R.o.cards || []).filter((c) => c.type === type).map((c) => ({ ...c, topics: [] }));
+  const mine = (R.o.cards || []).filter((c) => c.type === type).map((c) => ({ ...c, level: lvl(c.level), topics: [] }));
   const all = [...lean(CARDS.filter((c) => c.type === type)), ...playable(mine)];
   if (!all.length) return toast('Nothing left in that deck at these settings');
   // Lean towards the level you both chose, and avoid repeats until the deck runs out.
@@ -550,7 +560,7 @@ function drawCard(type) {
   const top = pool.filter((c) => c.level === l);
   const c = pick(top.length && Math.random() < 0.75 ? top : pool);
   R.used.add(c.text);
-  R.draft = { type, text: c.text, level: c.level };
+  R.draft = { type, text: fill(c.text, myName()), level: c.level }; // they read it, so it names you
   drawDraft();
   R.ui.draft.scrollIntoView({ block: 'nearest', behavior: isStill() ? 'auto' : 'smooth' });
 }
@@ -559,7 +569,7 @@ function drawDraft() {
   const d = R.draft;
   for (const b of R.ui.tickets.children) b.classList.toggle('picked', b.dataset.type === d?.type);
   if (!d) return R.ui.draft.replaceChildren();
-  const text = h('textarea', { value: d.text, maxLength: 300, rows: 3, 'aria-label': 'Card text, edit it if you like', oninput: () => { d.text = text.value; } });
+  const text = h('textarea', { value: d.text, maxLength: 300, rows: 4, 'aria-label': 'Card text, edit it if you like', oninput: () => { d.text = text.value; } });
   R.ui.draft.replaceChildren(h('div.ticket.open', {}, h(`div.art.${TICKETS[d.type]}`), h('div.tag', {}, `${d.type} · ${LEVELS[d.level].name}`), text,
     h('div.row', {},
       h('button.primary', { onclick: (e) => {
@@ -595,7 +605,7 @@ function buildPlay() {
     tickets: h('div.draw', {}, Object.entries(TICKETS).map(([t, art]) => h('button', { 'data-type': t, onclick: () => drawCard(t) }, h(`span.art.${art}`), t[0].toUpperCase() + t.slice(1)))) });
   const own = h('input', { maxLength: 120, placeholder: 'Or your own: Am I...', 'aria-label': 'Your own question' });
   const room = R;
-  R.games = createGames({ store: R.cloud ? (id, data, ttl) => { if (R === room) keepIt(id, data, ttl, true); } : null, h, me: R.o.role === 'host' ? 'h' : 'g', peerName: () => R.peer.name, live: () => R.live, send: (m) => !!R.link && send(m), post, toast, shower: (...a) => { if (!R?.loading) shower(...a); }, playable, lean, pick, str, rid,
+  R.games = createGames({ store: R.cloud ? (id, data, ttl) => { if (R === room) keepIt(id, data, ttl, true); } : null, h, me: R.o.role === 'host' ? 'h' : 'g', peerName: () => R.peer.name, realName, myName, live: () => R.live, send: (m) => !!R.link && send(m), post, toast, shower: (...a) => { if (!R?.loading) shower(...a); }, playable, lean, pick, str, rid,
     tell: tellGame, event, talk: (text) => { setReply({ text }); show('chat'); R.ui.input.focus(); }, room: R.o.room, still: isStill });
   R.slam = createSlam({ who: R.cloud ? R.cloud.who : R.o.role === 'host' ? 'h' : 'g', name: () => R?.peer.name || '', level: playLevel, skips: (c) => (c.topics || []).some((t) => blocked().has(t)), unlock: () => boundaries(), rid, shower: (...a) => { if (!R?.loading) shower(...a); }, tell: event, send: (m) => !!R?.link && send(m),
     store: R.cloud ? (id, data) => { if (R === room) keepIt(id, data, null); } : null, wipe: (id) => room.sync.do(id, async () => { await room.cloud.del([id]); told(room); }),
@@ -609,7 +619,7 @@ function buildPlay() {
   // The question of the day, and under it the ones you write yourself.
   const ownQ = h('div', {}, h('h2.more', {}, 'Ask your own'), h('p.dim', {}, 'It lands in the chat, and they have to break the seal to read it.'),
     h('form', { onsubmit: (e) => { e.preventDefault(); const v = sealed.value.trim(); if (v) { post({ kind: 'sealed', text: v }); sealed.value = ''; toast('Sealed and sent'); } } }, sealed,
-      h('div.row.gap', {}, h('button.primary', {}, 'Seal and send'), h('button', { type: 'button', onclick: () => { const l = lean(ASKS); sealed.value = (pick(l.filter((x) => x.text !== sealed.value)) || l[0])?.text || ''; } }, 'Give me an idea'))));
+      h('div.row.gap', {}, h('button.primary', {}, 'Seal and send'), h('button', { type: 'button', onclick: () => { const l = lean(ASKS); sealed.value = fill((pick(l.filter((x) => fill(x.text, myName()) !== sealed.value)) || l[0])?.text || '', myName()); } }, 'Give me an idea'))));
   const all = { ...Object.fromEntries(Object.entries(GAMES).map(([k, [art, name]]) => [k, [art, name, k === 'daily' ? h('div', {}, R.games.box[k], ownQ) : R.games.box[k]]])), ...extra };
   R.ui.tiles = Object.fromEntries(Object.entries(all).map(([k, [art, name]]) => [k, h('button.tile', { onclick: () => openGame(k) }, h(`span.art.${art}`), h('span', {}, name))]));
   R.ui.views = Object.fromEntries(Object.entries(all).map(([k, [, name, body]]) => [k, h('div.game', { hidden: true }, h('button.plain.back', { onclick: () => openGame(null) }, '← All games'), h('h1', {}, name), body)]));
@@ -681,13 +691,13 @@ function drawTot() {
   if (!g) return h('div', {}, h('p.dim', {}, R.live || R.cloud ? 'You both pick in secret, then it shows together.' : `Needs ${R.peer.name} in the room.`), begin('Start a round'));
   const finished = g.mine != null && g.theirs != null;
   return h('div', {},
-    h('div.pair', {}, [g.a, g.b].map((x, i) => h('button', { className: g.mine === i ? 'on' : '', disabled: g.mine != null, onclick: () => {
+    h('div.pair', {}, [g.a, g.b].map((x) => fill(x, realName())).map((x, i) => h('button', { className: g.mine === i ? 'on' : '', disabled: g.mine != null, onclick: () => {
       g.mine = i;
       if (R.cloud) { keepIt(`seal:t:${g.id}`, { c: i }, 14 * 86400); event(g.voted ? 'tot-done' : 'tot'); } else { send({ t: 'totvote', id: g.id }); reveal(); }
       drawPlay();
     } }, x))),
     finished
-      ? h('div', {}, h('h3', {}, g.line), h('p.dim', {}, `${R.peer.name} picked “${[g.a, g.b][g.theirs]}”. Matched ${R.score[0]} of ${R.score[1]}.`), begin('Next round'))
+      ? h('div', {}, h('h3', {}, g.line), h('p.dim', {}, `${R.peer.name} picked “${fill([g.a, g.b][g.theirs], myName())}”. Matched ${R.score[0]} of ${R.score[1]}.`), begin('Next round'))
       : h('p.dim', {}, g.mine == null ? (g.voted ? `${R.peer.name} has picked. Your turn.` : 'Pick one.') : `Waiting for ${R.peer.name} to pick...`));
 }
 function totDone(c) {
@@ -1097,7 +1107,7 @@ function receive(m) {
     // Saved things come only from the database; the direct link carries what happens live.
     if (m.t === 'poke') return void R.sync.pull();
     if (m.t === 'at') { R.peerGame = str(m.g, 10) || null; return; }
-    if (!['typing', 'guess', 'owe', 'spin'].includes(m.t)) return;
+    if (!['typing', 'guess', 'round', 'owe', 'spin'].includes(m.t)) return;
   }
   if (R.games.receive(m) || R.slam.receive(m)) return;
   const mine = R.msgs.get(m.id);
@@ -1192,11 +1202,11 @@ function studio(v) {
       h('label', {}, 'Questions just for them, one per line', h('textarea', { name: 'questions' })),
       h('label', {}, 'Opening look', h('select', { name: 'theme' }, Object.entries(THEMES).map(([k, t]) => h('option', { value: k }, t.name)))),
       h('button.primary', {}, 'Create room'))),
-    h('div.block', {}, h('h2', {}, 'My cards'), d.cards.map((c, i) => h('div.item', {}, h('div', {}, c.text, h('div.small.dim', {}, `${c.type}, ${LEVELS[c.level].name}`)), del(d.cards, i))),
+    h('div.block', {}, h('h2', {}, 'My cards'), d.cards.map((c, i) => h('div.item', {}, h('div', {}, c.text, h('div.small.dim', {}, `${c.type}, ${LEVELS[lvl(c.level)].name}`)), del(d.cards, i))),
       h('form', { onsubmit: (e) => { const f = formData(e); d.cards.push({ text: f.text, type: f.type, level: +f.level }); save(); } },
         h('label', {}, 'Card', h('input', { name: 'text', required: true, maxLength: 300 })),
         h('div.row', {}, h('label.grow', {}, 'Type', h('select', { name: 'type' }, ['truth', 'dare', 'flirt'].map((t) => h('option', { value: t }, t)))),
-          h('label.grow', {}, 'Level', h('select', { name: 'level' }, LEVELS.map((l, i) => h('option', { value: i }, l.name))))),
+          h('label.grow', {}, 'Level', h('select', { name: 'level' }, Object.entries(LEVELS).map(([i, l]) => h('option', { value: i }, l.name))))),
         h('button', {}, 'Add card'))),
     h('div.block', {}, h('h2', {}, 'Questions for every room'), d.questions.map((q, i) => h('div.item', {}, h('div', {}, q), del(d.questions, i))),
       h('form', { onsubmit: (e) => { d.questions.push(formData(e).q); save(); } }, h('label', {}, 'Question', h('input', { name: 'q', required: true, maxLength: 200 })), h('button', {}, 'Add question'))),
@@ -1231,6 +1241,18 @@ function route(first) {
   if (location.hash.startsWith('#r=')) toast('That invite link is broken. Ask for a new one.');
 }
 addEventListener('hashchange', () => route());
+// The iPhone keyboard slides over the page instead of shrinking it, which would hide the message box.
+if (IOS && window.visualViewport) {
+  const v = visualViewport, root = document.documentElement;
+  const fit = () => {
+    if (v.scale > 1.05) return; // zoomed in by hand
+    const up = innerHeight - v.height > 120;
+    root.classList.toggle('keys', up);
+    if (up) root.style.setProperty('--seen', `${Math.round(v.height)}px`); else root.style.removeProperty('--seen');
+    if (up && R) { scrollTo(0, 0); if (R.tab === 'chat' && document.activeElement === R.ui.input) R.ui.log.scrollTop = 1e9; }
+  };
+  v.addEventListener('resize', fit);
+}
 addEventListener('beforeunload', (e) => { if (R?.cloud ? R.sync.pending() : R?.msgs.size) e.preventDefault(); });
 const social = createSocial({ app, hero, secret: holdForStudio, openChat: openPerson, pickTheme, bellBtn, bellOn, bellSheet, installBtn, eventText, oldRooms: () => savedRooms('Your saved rooms'), inRoom: () => R?.person?.username,
   go: (u) => { const want = u ? `#@${u}` : ''; if (location.hash === want) route(); else location.hash = want; }, land: () => route(),

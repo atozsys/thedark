@@ -16,7 +16,8 @@ export function h(tag, props, ...kids) {
 }
 export const pick = (a) => a[Math.floor(Math.random() * a.length)];
 export const str = (v, max = 2000) => (typeof v === 'string' ? v.slice(0, max) : '');
-export const lvl = (v) => Math.min(4, Math.max(0, Math.trunc(Number(v)) || 0));
+// Levels are 1, 2 and 4. Chats and settings saved when there were five still say 0 or 3.
+export const lvl = (v) => { const n = Math.trunc(Number(v)) || 0; return n >= 3 ? 4 : n === 2 ? 2 : 1; };
 let toastTimer;
 export function toast(text) {
   $('#toast').textContent = text;
@@ -48,6 +49,7 @@ const ICONS = {
   back: 'M15 5l-7 7 7 7', bell: 'M6 16V10a6 6 0 0 1 12 0v6l2 2H4zM10 21h4',
   mic: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3',
   dots: 'M12 5v.01M12 12v.01M12 19v.01', smile: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5v.01M15 9.5v.01', clip: 'M20 11l-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L14 7',
+  bin: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
   send: 'M4 12l16-8-6 16-3-7z', stop: 'M7 7h10v10H7z', get: 'M12 3v12M7 10l5 5 5-5M4 20h16', down: 'M7 10l5 5 5-5',
 };
 export function icon(name) {
