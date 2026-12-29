@@ -1,13 +1,13 @@
 // The games behind the tiles on the Play tab. State lives in memory only.
 import { lock, revive } from './psi.js';
-import { DAILY, WISHES, GUESSES, FORFEITS } from './decks.js';
+import { DAILY, DAILY_HOT, IOUS, WISHES, GUESSES, FORFEITS } from './decks.js';
 
 export const GAMES = {
   daily: ['candle', 'Question of the day'], match: ['heart', 'Secret match'], guess: ['devil', 'Guess my answer'],
   spin: ['bottle', 'Spin the bottle'], owe: ['cuffs', 'I owe you'],
 };
 
-export function createGames({ h, me, peerName, live, send, post, toast, shower, playable, pick, str, rid, tell, talk, room, still, store = null, event = () => {} }) {
+export function createGames({ h, me, peerName, live, send, post, toast, shower, playable, lean, pick, str, rid, tell, talk, room, still, store = null, event = () => {} }) {
   const them = me === 'h' ? 'g' : 'h';
   const box = Object.fromEntries(Object.keys(GAMES).map((k) => [k, h('div')]));
   const here = () => !!store || live(); // with an account, the other half can come later
@@ -51,7 +51,7 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
   const today = () => Math.floor(Date.now() / 864e5);
   let dailyDraft = '';
   function daily() {
-    const n = today(), k = `day:${n}`, d = get(k), q = DAILY[n % DAILY.length];
+    const n = today(), hot = lean(DAILY_HOT), k = `day:${hot.length ? 1e5 + n : n}`, d = get(k), q = hot.length ? hot[n % hot.length].q : DAILY[n % DAILY.length];
     if (d.mine != null && d.theirs != null) {
       return [h('h3', {}, q), h('div.entry', {}, h('p', {}, h('b', {}, `${peerName()}: `), d.theirs), h('p.dim', {}, h('b', {}, 'You: '), d.mine)),
         h('button', { onclick: () => talk(`${q} — ${d.theirs}`) }, 'Reply in chat'), h('p.small.dim', {}, 'A new one arrives tomorrow.')];
@@ -70,7 +70,7 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
     wins.of++; wins.me += g === ta; wins.them += tg === a;
   }
   function startGuess() {
-    const all = playable(GUESSES); if (!all.length) return toast('Nothing left with these boundaries');
+    const all = lean(GUESSES); if (!all.length) return toast('Nothing left at these settings');
     const p = pick(all.filter((x) => x.q !== round?.q)) || all[0];
     round = { id: rid(), i: GUESSES.indexOf(p), ...p }; answer = null;
     send({ t: 'guess', id: round.id, i: round.i }); store?.('round', { id: round.id, i: round.i }); draw('guess');
@@ -124,14 +124,14 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
     }
     if (sealed) return [h('h3', {}, 'Sealed.'), h('p.dim', {}, `Waiting for ${peerName()} to tick theirs. Only what you both picked will show.`), again];
     return [h('p.dim', {}, 'Tick what you secretly want. Only things you both ticked are ever shown. The rest stays on your phone.'),
-      playable(WISHES).map((w) => h('label.check', {}, h('input', { type: 'checkbox', checked: ticks.has(w.id), onchange: (e) => ticks[e.target.checked ? 'add' : 'delete'](w.id) }), w.text)),
+      [...playable(WISHES)].sort((a, b) => b.level - a.level).map((w) => h('label.check', {}, h('input', { type: 'checkbox', checked: ticks.has(w.id), onchange: (e) => ticks[e.target.checked ? 'add' : 'delete'](w.id) }), w.text)),
       theirList && h('p.tag', {}, `${peerName()} has sealed theirs.`), h('button.primary', { onclick: seal }, 'Seal my ticks')];
   }
 
   // ---- spin the bottle ----
   let lastSpin = null;
   let spinState = null, angle = 0, spinTimer;
-  const bottle = h('div.bottle', { 'aria-hidden': 'true' });
+  const bottle = h('button.bottle', { 'aria-label': 'Spin the bottle', onclick: () => { if (here() && !spinState?.spinning) go(); } });
   function spinTo(s) {
     clearTimeout(spinTimer);
     spinState = { ...s, spinning: true };
@@ -144,48 +144,70 @@ export function createGames({ h, me, peerName, live, send, post, toast, shower, 
   }
   let liveSpin = 0;
   const theirSpin = (m, f) => ({ who: m.who, off: Math.max(-30, Math.min(30, Number(m.off) || 0)), text: playable([f]).length ? f.text : 'You get off easy this time.' });
+  function go() {
+    const f = pick(lean(FORFEITS)) || FORFEITS[2];
+    const x = { who: Math.random() < 0.5 ? me : them, off: Math.round(Math.random() * 50 - 25), i: FORFEITS.indexOf(f), text: f.text };
+    send({ t: 'spin', ...x }); store?.('spin', { who: x.who, i: x.i, off: x.off, id: (lastSpin = rid()) }); event('spin'); spinTo(x);
+  }
   function spin() {
-    const s = spinState, go = () => {
-      const f = pick(playable(FORFEITS)) || FORFEITS[2];
-      const x = { who: Math.random() < 0.5 ? me : them, off: Math.round(Math.random() * 50 - 25), i: FORFEITS.indexOf(f), text: f.text };
-      send({ t: 'spin', ...x }); store?.('spin', { who: x.who, i: x.i, off: x.off, id: (lastSpin = rid()) }); event('spin'); spinTo(x);
-    };
+    const s = spinState;
     const mine = s?.who === me;
     return [h('div.ring', {}, h('span', {}, peerName()), bottle, h('span', {}, 'You')),
       s && !s.spinning && h('div', {}, h('h3', {}, mine ? 'It is you.' : `It is ${peerName()}.`), h('p', {}, s.text),
         mine && h('div.row', {}, h('button', { onclick: () => talk(`Forfeit: ${s.text}`) }, 'Do it in chat'),
           h('button', { onclick: () => { add(me, s.text); toast('Added to what you owe'); } }, 'Owe it instead'),
           h('button.plain', { onclick: () => { post({ kind: 'sys', text: 'A forfeit was skipped. No questions asked.' }); spinState = null; draw('spin'); } }, 'Skip'))),
-      !here() && need(), h('p', {}), h('button.primary', { disabled: !here() || !!s?.spinning, onclick: go }, s ? 'Spin again' : 'Spin')];
+      !here() && need(), !s && here() && h('p.dim.center', {}, 'Tap the bottle.'), h('p', {}), h('button.primary', { disabled: !here() || !!s?.spinning, onclick: go }, s ? 'Spin again' : 'Spin')];
   }
 
   // ---- I owe you ----
-  const owes = new Map(); // id -> { id, who, text, s: asked | ok | gone, v }
-  const save = (x, patch) => { Object.assign(x, patch); x.v++; owes.set(x.id, x); send({ t: 'owe', x: { ...x } }); store?.(`o:${x.id}`, { ...x }); draw('owe'); };
-  function add(who, text) { const x = { id: rid(), who, text: str(text, 200), v: 0 }; event('owe'); save(x, { s: who === me ? 'ok' : 'asked' }); }
+  // asked -> ok -> due (cash in) -> done (they say it is paid) -> paid. gone: refused or let go.
+  const STATES = ['asked', 'ok', 'due', 'done', 'paid', 'gone'], SIGNED = ['ok', 'due', 'done', 'paid'];
+  const owes = new Map(); // id -> { id, who, text, s, v, at }
+  const save = (x, patch, ev) => { Object.assign(x, patch); x.v++; owes.set(x.id, x); send({ t: 'owe', x: { ...x } }); store?.(`o:${x.id}`, { ...x }); if (ev) event(ev, x.text.slice(0, 60)); draw('owe'); };
+  function add(who, text) { save({ id: rid(), who, text: str(text, 200), v: 0, at: Date.now() }, { s: who === me ? 'ok' : 'asked' }, 'owe'); }
   function onOwe(x, own) {
     if (!x || (!owes.has(x.id) && owes.size > 500)) return;
-    const o = { id: str(x.id, 40), who: x.who === 'h' ? 'h' : 'g', text: str(x.text, 200), s: ['asked', 'ok', 'gone'].includes(x.s) ? x.s : 'asked', v: Math.trunc(Number(x.v)) || 0 };
+    const o = { id: str(x.id, 40), who: x.who === 'h' ? 'h' : 'g', text: str(x.text, 200), s: STATES.includes(x.s) ? x.s : 'asked', v: Math.trunc(Number(x.v)) || 0, at: Math.min(Date.now(), Math.trunc(Number(x.at)) || 0) };
     const old = owes.get(o.id);
     if (!o.id || !o.text || (old && old.v >= o.v)) return;
-    if (old) { o.who = old.who; o.text = old.text; }
-    if (!own && o.who === me && o.s === 'ok' && old?.s !== 'ok') o.s = 'asked'; // nobody can sign for you
+    if (old) { o.who = old.who; o.text = old.text; o.at = old.at; }
+    // Nobody can sign for you, and nobody can call their own debt paid.
+    if (!own && o.who === me && SIGNED.includes(o.s) && !SIGNED.includes(old?.s)) o.s = 'asked';
+    if (!own && o.who === them && o.s === 'paid') o.s = old?.s === 'paid' ? 'paid' : 'done';
     owes.set(o.id, o);
-    if (!old && o.s !== 'gone') tell('owe', o.who === me ? `${peerName()} says you owe something` : `${peerName()} owes you something`);
+    if (!own) {
+      if (!old && !['gone', 'paid'].includes(o.s)) tell('owe', o.who === me ? `${peerName()} says you owe something` : `${peerName()} owes you something`);
+      else if (old && o.s !== old.s && ['due', 'done'].includes(o.s)) tell('owe', o.s === 'due' ? `${peerName()} wants to cash in` : `${peerName()} says it is paid`);
+      else if (old && o.s === 'paid' && old.s !== 'paid') { tell('owe', 'Debt paid'); shower(); }
+    }
     draw('owe');
   }
-  let oweDraft = '', oweWho = them;
+  let oweDraft = '', oweWho = them, ideas = null, ideasAt = '';
+  const since = (at) => { const d = Math.floor((Date.now() - at) / 864e5); return !at ? '' : d < 1 ? 'since today' : d === 1 ? 'since yesterday' : `for ${d} days`; };
   function owe() {
-    const line = (x) => h('div.item', {}, h('div', {}, x.text, x.s === 'asked' && h('div.small.dim', {}, x.who === me ? 'Waiting for your yes' : `Waiting for ${peerName()} to accept`)),
-      x.who === me && x.s === 'asked' ? [h('button.primary', { onclick: () => save(x, { s: 'ok' }) }, 'Fine'), h('button', { onclick: () => save(x, { s: 'gone' }) }, 'No')]
-        : x.who !== me && h('button', { onclick: () => { if (x.s === 'ok') shower(); save(x, { s: 'gone' }); } }, x.s === 'ok' ? 'Paid' : 'Cancel'));
-    const list = (who, title) => { const l = [...owes.values()].filter((x) => x.who === who && x.s !== 'gone'); return h('div.owed', {}, h('h3', {}, title), l.length ? l.map(line) : h('p.dim', {}, 'Nothing. Yet.')); };
-    const t = h('input', { value: oweDraft, maxLength: 200, placeholder: 'A song, a voice note, a real coffee', 'aria-label': 'What is owed', oninput: () => { oweDraft = t.value; } });
-    return [list(me, 'You owe'), list(them, `${peerName()} owes`),
-      h('form', { onsubmit: (e) => { e.preventDefault(); const v = t.value.trim(); if (!v) return; oweDraft = ''; t.value = ''; t.blur(); add(oweWho, v); } },
-        h('div.row', {}, [[them, 'They owe me'], [me, 'I owe them']].map(([w, l]) => h('button', { type: 'button', className: oweWho === w ? 'on' : '', 'aria-pressed': String(oweWho === w), onclick: () => { oweWho = w; draw('owe'); } }, l))),
-        h('div.row.gap', {}, h('div.grow', {}, t), h('button.primary', {}, 'Add'))),
-      h('p.small.dim', {}, store ? 'Kept until it is paid.' : 'The list lasts as long as the room is open. Screenshot anything worth a coffee.')];
+    const all = [...owes.values()], live_ = all.filter((x) => !['gone', 'paid'].includes(x.s)), paid = all.filter((x) => x.s === 'paid').sort((a, b) => b.at - a.at);
+    const btn = (label, s, ev, cls = '') => (x) => h(`button${cls}`, { onclick: () => { if (s === 'paid') shower(); save(x, { s }, ev); } }, label);
+    const P = '.primary', no = btn('Refuse', 'gone', null, '.plain'), drop = btn('Let it go', 'gone', null, '.plain');
+    const acts = { mine: { asked: [btn('Accept', 'ok', null, P), no], ok: [btn('I paid it', 'done', 'owe-done')], due: [btn('I paid it', 'done', 'owe-done', P)], done: [] },
+      theirs: { asked: [btn('Take it back', 'gone', null, '.plain')], ok: [btn('Cash in', 'due', 'owe-due', P), btn('Paid', 'paid', 'owe-paid'), drop], due: [btn('Paid', 'paid', 'owe-paid', P), drop], done: [btn('Yes, paid', 'paid', 'owe-paid', P), btn('Not yet', 'due', 'owe-due')] } };
+    const says = { mine: { asked: `${peerName()} says you owe this`, ok: 'You owe this', due: `${peerName()} wants it now`, done: `Waiting for ${peerName()} to agree it is paid` },
+      theirs: { asked: `Waiting for ${peerName()} to accept`, ok: 'Yours whenever you want it', due: 'You asked for it', done: `${peerName()} says it is paid` } };
+    const coupon = (x) => { const side = x.who === me ? 'mine' : 'theirs'; return h(`div.coupon.${side}${x.s === 'due' ? '.due' : ''}`, {}, h('b', {}, x.text), h('small', {}, [says[side][x.s], x.s === 'ok' && since(x.at)].filter(Boolean).join(', ')), acts[side][x.s].length ? h('div.row', {}, acts[side][x.s].map((f) => f(x))) : null); };
+    const rank = { done: 0, due: 1, asked: 2, ok: 3 }, of = (who) => live_.filter((x) => x.who === who).sort((a, b) => rank[a.s] - rank[b.s] || b.at - a.at), a = of(me), b = of(them);
+    const list = (l, title, none) => h('div.owed', {}, h('h3', {}, title), l.length ? l.map(coupon) : h('p.dim', {}, none));
+    const t = h('input', { value: oweDraft, maxLength: 200, placeholder: 'Or write your own', 'aria-label': 'What is owed', oninput: () => { oweDraft = t.value; } });
+    const pool = lean(IOUS), key = pool.map((x) => x.text).join();
+    if (!ideas || ideasAt !== key) { ideasAt = key; ideas = [...pool].sort(() => Math.random() - 0.5).slice(0, 6); }
+    const form = h('form.sheet.newowe', { onsubmit: (e) => { e.preventDefault(); const v = t.value.trim(); if (!v) return toast('Pick or write what is owed'); oweDraft = ''; t.value = ''; t.blur(); ideas = null; add(oweWho, v); } },
+        h('div.row', {}, [[them, `${peerName()} owes me`], [me, 'I owe them']].map(([w, l]) => h('button', { type: 'button', className: oweWho === w ? 'on' : '', 'aria-pressed': String(oweWho === w), onclick: () => { oweWho = w; draw('owe'); } }, l))),
+        h('div.chips', {}, ideas.map((x) => h('button', { type: 'button', onclick: () => { t.value = oweDraft = x.text; } }, x.text)), h('button.plain', { type: 'button', onclick: () => { ideas = null; draw('owe'); } }, 'More ideas')),
+        h('div.row', {}, h('div.grow', {}, t), h('button.primary', {}, 'Add')));
+    const lists = [list(b, `${peerName()} owes you`, 'Nothing yet. Win something.'), list(a, 'You owe', 'Nothing. Suspicious.')];
+    return [h('div.score2', {}, h('div', {}, h('b', {}, String(b.length)), h('span', {}, `${peerName()} owes you`)), h('div', {}, h('b', {}, String(a.length)), h('span', {}, 'You owe')), h('div', {}, h('b', {}, String(paid.length)), h('span', {}, 'Paid'))),
+      ...(live_.length ? [...lists, form] : [form, ...lists]),
+      paid.length ? h('details', {}, h('summary', {}, `Paid (${paid.length})`), paid.slice(0, 20).map((x) => h('p.small.dim', {}, `${x.who === me ? 'You' : peerName()}: ${x.text}`))) : null,
+      !store && h('p.small.dim', {}, 'The list lasts as long as the room is open. Screenshot anything worth a coffee.')];
   }
 
   const views = { daily, match, guess, spin, owe };

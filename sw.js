@@ -5,7 +5,9 @@ self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('push', (e) => e.waitUntil((async () => {
   const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   if (open.some((c) => c.focused)) return;
-  await self.registration.showNotification('The Dark', { body: 'Something new for you', tag: 'dark', renotify: true, icon: 'img/icon-192.png', badge: 'img/badge.png', vibrate: [80, 60, 80] });
+  // If the open page has just shown one for this message, replace it without a second buzz.
+  const twice = (await self.registration.getNotifications({ tag: 'dark' })).some((n) => Date.now() - n.timestamp < 20000);
+  await self.registration.showNotification('You have a new message', { tag: 'dark', renotify: !twice, silent: twice, icon: 'img/icon-192.png', badge: 'img/badge.png', ...(twice ? {} : { vibrate: [80, 60, 80] }) });
 })()));
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();

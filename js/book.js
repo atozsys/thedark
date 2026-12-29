@@ -1,6 +1,7 @@
 // The slambook's pages. Edit freely. {n} becomes the other person's name.
 // Kinds: text (with optional quick answers), pick (one of), ab (this or that),
 // rate (1 to 10), date (birthday), sign (drawn with a finger).
+// level: the spice level that unlocks a chapter. topics: hidden when either person skips one of them.
 const text = (id, q, tips = []) => ({ id, q, t: 'text', tips }), pick = (id, q, ...o) => ({ id, q, t: 'pick', o }), ab = (id, a, b) => ({ id, q: `${a} or ${b}?`, t: 'ab', o: [a, b] });
 const rate = (id, q, lo, hi) => ({ id, q, t: 'rate', lo, hi });
 
@@ -44,6 +45,16 @@ export const CHAPTERS = [
   { id: 'night', name: 'After midnight', art: 'cuffs', line: 'Lock the door first.', level: 3, qs: [
     text('weak', 'What makes you weak in the knees?'), pick('pace', 'Your pace', 'Slow burn', 'All tease', 'No patience', 'Surprise me'), text('outfit', 'What should I wear to ruin your evening?'), ab('n1', 'Lights on', 'Lights off'), ab('n2', 'Take the lead', 'Be led'),
     text('spot', 'Where do you like to be kissed?'), rate('n3', 'How good are you at behaving?', 'Hopeless', 'Saint'), text('late', 'What would you text me at 2 a.m.?'),
+  ] },
+  { id: 'count', name: 'Bedroom confessions', art: 'chilli', line: 'Nobody else will ever read this.', level: 3, topics: ['exes'], qs: [
+    pick('num', 'Your body count', '0', '1', '2 to 4', '5 to 9', '10 or more', 'I stopped counting'), text('firsttime', 'Your first time, in one honest sentence'), text('best', 'The best you ever had. What made it that good?'), text('worst', 'The most awkward thing that ever happened in bed'),
+    text('where', 'The strangest place you have ever done it', ['A car', 'The kitchen', 'Outdoors', 'Never outside a bed']), pick('often', 'How often would be perfect?', 'Every day', 'A few times a week', 'Weekends', 'When the mood hits', 'Quality over quantity'),
+    pick('solo', 'How often on your own?', 'Daily', 'Weekly', 'Now and then', 'Never', 'Next question'), pick('caught', 'Ever been caught?', 'Yes, by family', 'Yes, by a flatmate', 'Nearly', 'Never'), rate('skill', 'Rate yourself in bed', 'Still learning', 'Legendary'), text('regret', 'Something you did once and would not repeat'),
+  ] },
+  { id: 'fant', name: 'Fantasies', art: 'neon', line: 'Say it here first.', level: 3, topics: ['fantasy'], qs: [
+    text('top', 'The fantasy you come back to most'), text('withme', 'One thing you want to try with {n}'), ab('f1', 'Tie me up', 'Tie you up'), ab('f2', 'Teased for an hour', 'No waiting at all'), ab('f3', 'Dirty talk', 'Only sounds'),
+    pick('role', 'Pick a role play', 'Strangers in a bar', 'Boss and assistant', 'Doctor visit', 'Rock star and fan', 'Masks on', 'Not for me'), pick('spice', 'Add one thing', 'Blindfold', 'Handcuffs', 'Ice', 'Massage oil', 'A toy', 'A mirror'),
+    pick('place', 'Where?', 'Hotel room', 'Back seat', 'Beach at night', 'Kitchen counter', 'Shower', 'Our own bed'), rate('kink', 'How kinky are you?', 'Vanilla', 'Call for help'), text('limit', 'A hard no for you, so {n} knows'), text('tonight', 'If {n} was here tonight...'),
   ] },
   { id: 'last', name: 'The last page', art: 'rose', line: 'Sign it. That makes it official.', qs: [
     text('wish', 'A wish for {n}'), text('advice', 'One piece of advice for {n}'), text('forget', 'What should {n} never forget?'), pick('stamp', 'Stamp this friendship', 'Forever', 'Dangerous', 'Under review', 'Top secret', 'Best decision ever'),

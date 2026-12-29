@@ -1,5 +1,5 @@
 // The live line between two friends who both have the chat open: typing, live
-// games, call set-up and "look, something new". It goes through Supabase
+// games and "look, something new". It goes through Supabase
 // Realtime, encrypted here first, and nothing sent on it is stored.
 import { sealLive, openLive, realtimeUrl } from './cloud.js';
 import { rid } from './net.js';
@@ -10,7 +10,7 @@ export class Wire {
   start() {
     this.open();
     this.timer = setInterval(() => this.beat(), PING);
-    this.wake = () => { if (!document.hidden) { if (!this.ws || this.ws.readyState > 1) this.open(); else this.raw({ t: 'hi' }); } };
+    this.wake = () => { if (!document.hidden) { if (!this.ws || this.ws.readyState > 1) this.open(); else this.raw({ t: 'hi' }); } else this.raw({ t: 'hi' }); };
     this.bye = () => this.raw({ t: 'gone' });
     document.addEventListener('visibilitychange', this.wake); addEventListener('online', this.wake); addEventListener('pagehide', this.bye);
   }
@@ -46,7 +46,7 @@ export class Wire {
   raw(m) {
     const ws = this.ws;
     if (!this.joined) return;
-    const body = { ...m, f: this.me, n: ++this.n, at: Date.now() };
+    const body = { ...m, f: this.me, n: ++this.n, at: Date.now(), z: document.hidden ? 1 : 0 };
     // One after the other, so set-up messages arrive in the order they were sent.
     this.out = this.out.then(async () => { const x = await sealLive(this.keys, body); if (ws.readyState === 1) ws.send(JSON.stringify({ topic: this.topic, event: 'broadcast', ref: 'b', payload: { type: 'broadcast', event: 'x', payload: { x } } })); }).catch(() => {});
   }
@@ -57,7 +57,7 @@ export class Wire {
     if (m.f === this.peer && m.n <= this.last) return;
     const fresh = m.f !== this.peer;
     if (fresh && m.t === 'gone') return;
-    this.peer = m.f; this.last = m.n; this.seen = Date.now();
+    this.peer = m.f; this.last = m.n; this.seen = Date.now(); this.away = !!m.z;
     if (m.t === 'gone') { this.peer = null; return this.down(); }
     if (!this.ready || fresh) { this.ready = true; this.raw({ t: 'hi' }); this.on.status('live'); this.on.ready({ newPeer: false }); }
     if (m.t !== 'hi') this.on.data(m);

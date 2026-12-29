@@ -1,5 +1,5 @@
 // Accounts, search, friend requests and the chat list.
-import { h, str, toast, sheet, dismiss, closeBtn, confirmBox, formData, banner } from './ui.js';
+import { h, str, toast, sheet, dismiss, closeBtn, confirmBox, formData, banner, icon } from './ui.js';
 import * as cloud from './cloud.js';
 import * as bell from './notify.js';
 import { STICKERS, THEMES } from './decks.js';
@@ -12,7 +12,7 @@ export const seenText = (s) => (s == null ? '' : s < 60 ? 'online' : s < 3600 ? 
 const ago = (s) => (s == null ? '' : s < 60 ? 'now' : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`);
 const USER = /^[a-z][a-z0-9_]{2,19}$/;
 
-export function createSocial({ app, go, land, hero, secret, openChat, pickTheme, bellBtn, installBtn, eventText, oldRooms, inRoom, onPeople }) {
+export function createSocial({ app, go, land, hero, secret, openChat, pickTheme, bellBtn, bellOn, bellSheet, installBtn, eventText, oldRooms, inRoom, onPeople }) {
   const found = new Map(); // people from the last searches, so opening one is instant
   let list = [], news = new Map(), loaded = false, trouble = null, view = null, timer, busy = false;
   const link = () => `${location.href.split('#')[0]}#@${cloud.me.username}`;
@@ -55,25 +55,20 @@ export function createSocial({ app, go, land, hero, secret, openChat, pickTheme,
       const l = await cloud.people(), n = await cloud.news(l.filter((p) => p.friends && !p.swapped));
       if (cloud.me?.username !== was) return;
       const count = (m, open) => [...m].reduce((s, [u, x]) => s + (u === open ? 0 : x.unread), 0), open = inRoom();
-      for (const p of l) {
-        const x = n.get(p.username), m = x?.last, key = `${p.username}|${m?.id || x?.seq}`;
-        if (p.username === open || !m || m.me || m.type !== 'call' || !(x.age < 60) || rung.has(key)) continue;
-        rung.add(key); navigator.vibrate?.([300, 150, 300]); bell.notify('Someone is calling'); banner(`${nameOf(p)} is calling you`, () => go(p.username), 'Answer');
-      }
       if (loaded) {
         if (count(n, open) > count(news, open)) {
-          bell.notify('New message');
+          bell.notify();
           const p = l.find((q) => q.username !== open && (n.get(q.username)?.unread || 0) > (news.get(q.username)?.unread || 0));
-          if (p && view !== 'chats' && n.get(p.username).last?.type !== 'call') banner(line_(p, n.get(p.username)), () => go(p.username));
+          if (p && view !== 'chats') banner(line_(p, n.get(p.username)), () => go(p.username));
         }
-        if (l.filter((p) => p.asked_me && !p.friends).length > list.filter((p) => p.asked_me && !p.friends).length) { bell.notify('You have a request'); toast('Someone wants to connect'); }
+        if (l.filter((p) => p.asked_me && !p.friends).length > list.filter((p) => p.asked_me && !p.friends).length) { bell.notify('You have a new request'); toast('Someone wants to connect'); }
       }
       list = l; news = n; loaded = true; trouble = null;
       onPeople(list); draw();
     } catch (e) { trouble = e; draw(); } finally { busy = false; }
   }
   let turn = 0;
-  const rung = new Set(), line_ = (p, x) => (x.last?.kind === 'event' ? preview(x, p) : `${nameOf(p)}: ${preview(x, p)}`);
+  const line_ = (p, x) => (x.last?.kind === 'event' ? preview(x, p) : `${nameOf(p)}: ${preview(x, p)}`);
   function start() {
     const mine = ++turn;
     clearTimeout(timer);
@@ -106,7 +101,7 @@ export function createSocial({ app, go, land, hero, secret, openChat, pickTheme,
   function preview(x, p) {
     const m = x?.last;
     if (!m) return x?.seq ? 'Something new' : 'Say something first';
-    if (m.kind === 'event') return eventText(m, m.me, nameOf(p), x.age > 70) || 'Something new';
+    if (m.kind === 'event') return eventText(m, m.me, nameOf(p)) || 'Something new';
     return `${m.me ? 'You: ' : ''}${said(m)}`;
   }
   function draw() {
@@ -129,7 +124,14 @@ export function createSocial({ app, go, land, hero, secret, openChat, pickTheme,
       loaded && !list.length && h('div.sheet', {}, h('h2', {}, 'It is quiet in here.'), h('p', {}, 'Search for a username, or send someone your link.'), h('div.row', {}, h('button.primary', { onclick: () => { location.hash = 'find'; } }, 'Find people'), h('button', { onclick: shareMe }, 'Share my link'))),
     ].filter(Boolean));
   }
-  function chats() { frame('chats', 'The Dark', installBtn(), bell.supported && !bell.allowed() && !bell.refused() ? h('div.nudge', {}, h('span', {}, 'Know when they write back.'), bellBtn()) : null, listBox); draw(); start(); }
+  // Asks once at the top of the list, on phones and computers, until it is answered or closed.
+  function nudge() {
+    if (!bell.supported || bell.allowed() || bell.quiet() || localStorage.getItem('dark.nonudge')) return null;
+    const no = bell.refused(), box = h('div.nudge', {}, icon('bell'), h('span', {}, no ? 'Notifications are blocked here.' : 'Get a notification when they write.'), h('button', { onclick: no ? bellSheet : bellOn }, no ? 'Fix it' : 'Turn on'),
+      h('button.plain', { 'aria-label': 'Not now', onclick: () => { localStorage.setItem('dark.nonudge', '1'); box.remove(); } }, '✕'));
+    return box;
+  }
+  function chats() { frame('chats', 'The Dark', installBtn(), nudge(), listBox); draw(); start(); }
   async function shareMe() {
     try { if (navigator.share) await navigator.share({ url: link() }); else { await navigator.clipboard.writeText(link()); toast('Link copied'); } } catch (e) { if (e.name !== 'AbortError') toast(`Your username is @${cloud.me.username}`); }
   }

@@ -7,7 +7,7 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const PNG = /^data:image\/png;base64,[A-Za-z0-9+/=]{20,60000}$/;
 
 // store(id, data, loud) saves in the database; without it, send() trades answers directly.
-export function createSlam({ name, level, store, wipe, send, talk, shower, tell, draft, rid, who }) {
+export function createSlam({ name, level, skips = () => false, unlock = () => {}, store, wipe, send, talk, shower, tell, draft, rid, who }) {
   const box = h('div.slam'), them = who === 'h' ? 'g' : 'h';
   let extra = null, at = null, step = 0, page = null, cover = null;
   const state = new Map(); // chapter -> { a: my answers, done, ready, theirs }
@@ -15,7 +15,8 @@ export function createSlam({ name, level, store, wipe, send, talk, shower, tell,
   const reacts = new Map(); // "chapter.question.side" -> emoji put on that side's answer
   const asks = new Map(); // question id -> { id, by, q, a }
   const say = (q) => q.split('{n}').join(name());
-  const chapters = () => [...(extra ? [extra] : []), ...CHAPTERS.filter((c) => (c.level || 0) <= level() || get(c.id).done || get(c.id).theirs)];
+  const chapters = () => [...(extra ? [extra] : []), ...CHAPTERS.filter((c) => ((c.level || 0) <= level() && !skips(c)) || get(c.id).done || get(c.id).theirs)];
+  const locked = () => CHAPTERS.filter((c) => (c.level || 0) > level() && !skips(c) && !get(c.id).done && !get(c.id).theirs);
   const chapter = (id) => chapters().find((c) => c.id === id);
   const open = (c) => { const s = get(c.id); return s.done && !!s.theirs; };
   try { for (const [c, a] of Object.entries(draft.load() || {})) if (a && typeof a === 'object') get(c).a = a; } catch { /* start fresh */ }
@@ -45,7 +46,7 @@ export function createSlam({ name, level, store, wipe, send, talk, shower, tell,
     h('div.chapters', {}, list.map((c, i) => {
       const s = get(c.id), left = c.qs.filter((q) => !(q.id in s.a)).length;
       return h(`button.chapter.k${i % 6}`, { onclick: () => go(c.id) }, h(`span.art.${c.art}`), h('b', {}, c.name), h('small', {}, open(c) ? 'Open. Read it.' : s.done ? `Sealed. Waiting for ${name()}` : s.ready ? 'Your turn' : left < c.qs.length ? `${left} left` : `${c.qs.length} pages`), open(c) ? h('i.dotnew') : null);
-    }), h('button.chapter.k5', { onclick: () => go('asks') }, h('span.art.neon'), h('b', {}, 'Ask me anything'), h('small', {}, [...asks.values()].some((x) => x.by !== who && x.a == null) ? 'You have a question' : 'Write your own')))];
+    }), locked().map((c) => h('button.chapter.locked', { onclick: unlock }, h(`span.art.${c.art}`), h('b', {}, c.name), h('small', {}, 'Locked. Opens at spice level 18+'))), h('button.chapter.k5', { onclick: () => go('asks') }, h('span.art.neon'), h('b', {}, 'Ask me anything'), h('small', {}, [...asks.values()].some((x) => x.by !== who && x.a == null) ? 'You have a question' : 'Write your own')))];
   }
   function finish(c) {
     const s = get(c.id);

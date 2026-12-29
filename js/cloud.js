@@ -228,6 +228,6 @@ export async function registerDevice() {
 const rung = new Map();
 export function ring(username, gap = 15000) {
   if (!me || Date.now() - (rung.get(username) || 0) < gap) return;
-  rung.set(username, Date.now());
+  if (gap) rung.set(username, Date.now()); // a friend request does not hold back the first message
   fetch(PUSH, { method: 'POST', headers: { apikey: KEY, 'content-type': 'application/json' }, body: JSON.stringify({ token: me.token, to: username }) }).catch(() => {});
 }

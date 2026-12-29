@@ -1,5 +1,5 @@
 // The Dark: rings a friend's phone when the app is closed.
-// Sends an empty push: the phone shows "Something new for you", and no name or
+// Sends an empty push: the phone shows "You have a new message", and no name or
 // text ever reaches Google, Apple or Mozilla. It creates its own signing key.
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;

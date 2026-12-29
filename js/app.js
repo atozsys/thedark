@@ -4,14 +4,13 @@ import { createSlam, PREFILL } from './slam.js';
 import { Link, rid } from './net.js';
 import * as vault from './vault.js';
 import { createGames, GAMES } from './games.js';
-import { createCall } from './call.js';
 import * as friends from './friends.js';
 import * as bell from './notify.js';
 import * as cloud from './cloud.js';
 import { createSync } from './sync.js';
 import { createSocial, face, nameOf, seenText } from './social.js';
 import { shower, setStill, isStill, repaint } from './fx.js';
-import { LEVELS, TOPICS, CARDS, PAIRS, MATCH, CLASH, METER, DODGES, STICKERS, EMOJI, THEMES, EFFECTS, LINES } from './decks.js';
+import { LEVELS, TOPICS, CARDS, PAIRS, MATCH, CLASH, METER, DODGES, ASKS, AM_I, STICKERS, EMOJI, THEMES, EFFECTS, LINES } from './decks.js';
 
 function setTheme(t) {
   if (!Object.hasOwn(THEMES, t)) t = 'latex';
@@ -143,10 +142,9 @@ function enter(o) {
     on: {
       status: (s) => { R.live = s === 'live'; R.state = s; drawHead(); drawPlay(); },
       ready: ({ newPeer }) => {
-        if (R.cloud) { R.sync.pull(); R.call.knock(); if (LIVE[R.game]) send({ t: 'at', g: R.game }); return; }
+        if (R.cloud) { R.sync.pull(); if (LIVE[R.game]) send({ t: 'at', g: R.game }); return; }
         if (!R.met) { R.met = true; bell.notify('Someone is here for you'); }
         if (newPeer) { R.out.clear(); R.dels.clear(); R.edits.clear(); R.burn = false; R.tot = null; R.games.forget(); R.slam.forget(); }
-        R.call.end(null, false);
         hello(); R.games.sync(); R.slam.sync();
         if (R.burn) { R.burn = false; send({ t: 'burn' }); }
         for (const id of R.dels) send({ t: 'del', id });
@@ -164,7 +162,6 @@ function enter(o) {
       },
     },
   });
-  R.call = createCall({ h, send, live: () => R?.live, name: () => R?.peer.name || '', face: () => (R?.person ? face(R.person.look, true) : h('span.art.heart')), toast, shell: app, ...(R.cloud ? callNotes(R) : {}) });
   if (o.role === 'host') { R.slam.custom(customQs(o.questions)); if (o.answers) R.slam.prefill(o.answers); }
   R.link.start();
   if (R.cloud) startSync();
@@ -181,7 +178,8 @@ function keepIt(id, data, ttl = null, loud = false) {
 }
 function told(room, loud) {
   const there = room.link.send({ t: 'poke' });
-  if (loud && !there) cloud.ring(room.person.username);
+  // Someone whose page is only open in the background still needs a buzz.
+  if (loud && (!there || room.link.away)) cloud.ring(room.person.username);
 }
 function openPerson(person, unread) {
   if (R?.person?.username === person.username) return;
@@ -206,6 +204,7 @@ const ORDER = (r) => (r.id.startsWith('p:') ? 0 : r.id.startsWith('m:') ? 1 : /^
 function fromCloud(rows, first) {
   const list = first ? [...rows].sort((a, b) => ORDER(a) - ORDER(b) || (ORDER(a) === 1 ? b.age_s - a.age_s || (a.data?.at || 0) - (b.data?.at || 0) : a.seq - b.seq)) : [...rows].sort((a, b) => ORDER(a) - ORDER(b) || a.seq - b.seq);
   R.loading = first;
+  R.top = Math.max(R.top || 0, ...rows.filter((r) => r.id.startsWith('m:') && !r.mine).map((r) => r.seq));
   // Anything written while the history was still loading goes after it.
   const early = first ? [...R.msgs.values()] : [];
   if (first) { R.ui.log.replaceChildren(); R.nodes.clear(); R.msgs.clear(); }
@@ -240,12 +239,13 @@ function fromRow(r) {
       }
       const x = clean(data);
       if (!x) return;
+      if (x.kind === 'event' && !x.type) return; // from an older version, such as a call
       Object.assign(x, { me: mine, seq: r.seq, acked: true, edited: !!data.edited, at: Date.now() - r.age_s * 1000 });
       if (r.left_s != null) x.dies = Date.now() + r.left_s * 1000;
       if (x.kind === 'file') { Object.assign(x, { mime: data.mime, size: data.size, scratch: data.scratch === true, from: r.who }); }
       return add(x);
     }
-    case 'r': if (m) { const e = str(data?.e, 16); if (mine) { if (R.sync.pending()) return; m.react = e; } else { const news = e && e !== m.theirReact && !R.loading; m.theirReact = e; if (news) { bell.notify('New reaction'); if (['🔥', '😈'].includes(e)) shower(); } } drawMsg(id); } return;
+    case 'r': if (m) { const e = str(data?.e, 16); if (mine) { if (R.sync.pending()) return; m.react = e; } else { const news = e && e !== m.theirReact && !R.loading; m.theirReact = e; if (news) { bell.notify('You have a new reaction'); if (['🔥', '😈'].includes(e)) shower(); } } drawMsg(id); } return;
     case 'yes': if (m?.kind === 'cute' && data && !m.yes) { m.yes = true; drawMsg(id); if (!R.loading && !mine) { shower(); toast('They said yes. Of course they did.'); } } return;
     case 'p': if (!data) return; if (mine) { if (R.sync.pending()) return; R.level = lvl(data.level); R.block = (Array.isArray(data.block) ? data.block : []).filter((k) => Object.hasOwn(TOPICS, k)); drawHead(); drawPlay(); } else setPrefs(data); return;
     case 'read': if (!data) return; if (mine) cloud.markRead(R.o.room, +data.seq || 0); else { R.theirRead = Math.max(R.theirRead || 0, +data.seq || 0); drawTicks(); } return;
@@ -268,7 +268,7 @@ function totRow(id, body, data, mine) {
 // Tell them how far you have read, once per new message.
 function seen() {
   if (!R?.cloud || !R.ready || !chatVisible()) return;
-  const top = Math.max(0, ...[...R.msgs.values()].filter((m) => !m.me).map((m) => m.seq || 0));
+  const top = R.top || 0;
   if (top <= (R.readPut || 0)) return;
   R.readPut = top;
   if (top <= cloud.readUpTo(R.o.room)) return;
@@ -311,6 +311,8 @@ function hello() {
 
 const playLevel = () => (R.peer.level == null ? R.level : Math.min(R.level, R.peer.level));
 const blocked = () => new Set([...R.block, ...R.peer.block]);
+// At 18+ and above, the mild ones step aside.
+const lean = (list) => { const p = playable(list), l = playLevel(), hot = p.filter((c) => c.level >= (l > 3 ? 3 : 2)); return l > 2 && hot.length ? hot : p; };
 const playable = (list) => { const b = blocked(), l = playLevel(); return list.filter((c) => c.level <= l && !(c.topics || []).some((t) => b.has(t))); };
 
 function closeRoom() {
@@ -318,7 +320,7 @@ function closeRoom() {
   clearInterval(R.sweep); if (R.cloud) saveStats(true);
   delete document.body.dataset.calm; closeActs();
   R.rec?.stop(true);
-  R.call.end(null, true); R.games.stop();
+  R.games.stop();
   for (const m of R.msgs.values()) if (m.url) URL.revokeObjectURL(m.url);
   R.link.stop(); R.sync?.stop();
   if (modal.open) dismiss();
@@ -351,7 +353,7 @@ function buildRoom() {
   R.ui.tabs.firstChild.append(R.ui.badge); R.ui.tabs.lastChild.append(R.ui.dot);
   app.replaceChildren(h('div.room', {},
     h('header.head', {}, R.cloud && h('button.plain.backto', { 'aria-label': 'Back to chats', onclick: () => { location.hash = ''; } }, icon('back')), R.ui.who,
-      h('button.plain.ic', { 'aria-label': 'Video call', title: 'Video call', onclick: () => R.call.start(true) }, icon('video')), h('button.plain.ic', { 'aria-label': 'Menu', title: 'Menu', onclick: menu }, icon('dots'))),
+      h('button.plain.ic', { 'aria-label': 'Menu', title: 'Menu', onclick: menu }, icon('dots'))),
     R.ui.tabs, h('div.body', {}, R.ui.chat, R.ui.play)));
   buildChat(); buildPlay(); drawHead(); drawPlay(); show('chat');
 }
@@ -376,7 +378,7 @@ function drawHead() {
 function menu() {
   const go = (label, fn, note) => h('button', { onclick: () => { dismiss(); fn(); } }, h('span', {}, label), note && h('small', {}, note));
   sheet(h('div.menu.list', {},
-    go('Spice level and boundaries', boundaries, LEVELS[playLevel()].name), go('Disappearing messages', timers, ttlName(R.ttl)),
+    go('Spice level', boundaries, LEVELS[playLevel()].name), go('Disappearing messages', timers, ttlName(R.ttl)),
     R.cloud && go(`About ${R.peer.name}`, profile), R.o.role === 'host' && !R.cloud && go('Invite link and PIN', invite),
     go('Change the look', pickTheme, THEMES[theme()].name), go(isStill() ? 'Turn the motion on' : 'Calm the motion', () => setStill(!isStill())),
     bellBtn(), installBtn(),
@@ -395,7 +397,7 @@ function profile() {
   sheet(h('h2', {}, who), h('p.dim', {}, R.live ? 'Here with you' : 'Not here right now'),
     h('div.menu', {},
       kept ? null : h('button.primary', { disabled: !R.met, onclick: () => { dismiss(); befriend(); } }, 'Add as friend'),
-      bellBtn(), h('button', { onclick: () => { dismiss(); R.call.start(true); } }, 'Call'), h('button', { onclick: () => { dismiss(); boundaries(); } }, 'Boundaries'),
+      bellBtn(), h('button', { onclick: () => { dismiss(); boundaries(); } }, 'Spice level'),
       kept && h('button', { onclick: () => confirmBox(`Remove ${who}?`, 'They come off your list on this phone. You would need the link and PIN to come back.', 'Remove', () => { friends.remove(R.o.room); toast('Removed'); }) }, 'Remove friend')),
     h('p.small.dim', {}, kept ? 'Saved on this phone until you clear the browser data. No link needed: just open The Dark.' : 'Saves this room and its PIN on both phones, if they agree. No more daily links. Messages are still never saved.'), closeBtn());
 }
@@ -416,20 +418,37 @@ function onFriend(m) {
     h('p.small.dim', {}, 'Anyone who can unlock this phone could open the room too.'),
     h('div.menu', {}, h('button.primary', { onclick: () => { dismiss(); if (keep()) { send({ t: 'friend', s: 'yes' }); toast(`${who} is on your list`); } } }, 'Add as friend')), closeBtn('Not now'));
 }
-const bellBtn = () => (!bell.supported ? h('p.small.dim', {}, 'To get notifications on iPhone, add The Dark to the home screen first.')
-  : bell.allowed() ? h('button', { disabled: true }, 'Notifications are on')
-    : bell.refused() ? h('p.small.dim', {}, 'Notifications are blocked. Allow them in the browser settings for this site.')
-      : h('button', { onclick: async () => { const ok = await bell.ask(); if (ok) cloud.registerDevice(); dismiss(); if (!R && cloud.me && !location.hash) social.chats(); toast(ok ? 'Notifications are on' : 'Notifications stay off'); } }, 'Turn on notifications'));
+const bellState = () => (!bell.supported ? 'Not available' : bell.refused() ? 'Blocked' : bell.allowed() ? 'On' : 'Off');
+const bellShow = () => document.querySelectorAll('.bell small').forEach((x) => { x.textContent = bellState(); });
+async function bellOn() {
+  const ok = await bell.on();
+  bellShow();
+  if (ok) cloud.registerDevice();
+  if (!R && cloud.me && !location.hash) social.chats();
+  if (ok) { if (modal.open) dismiss(); toast('Notifications are on'); } else bellSheet();
+}
+function bellSheet() {
+  const phone = /Android|iPhone|iPad|iPod/.test(navigator.userAgent), where = phone ? 'phone' : 'computer';
+  const list = (...l) => h('ol', {}, l.map((x) => h('li', {}, x)));
+  const body = !bell.supported ? [h('p', {}, /iPhone|iPad/.test(navigator.userAgent) ? 'On iPhone, download the app to your home screen first and open it from there.' : 'This browser cannot show notifications. Try Chrome, Edge or Firefox.')]
+    : bell.refused() ? [h('p', {}, 'Your browser is blocking them for this page. To allow them:'), phone ? list('Tap the icon to the left of the address at the top.', 'Tap Permissions, then Notifications.', 'Allow them, then reload this page.') : list('Click the icon to the left of the address at the top.', 'Set Notifications to Allow.', 'Reload this page.')]
+      : bell.allowed() ? [h('p', {}, `On for this ${where}. It only says you have a new message, never who or what.`), h('div.menu', {}, h('button.primary', { onclick: async () => { await bell.test(); toast('Sent. It should show on your screen now.'); } }, 'Show me a test'),
+        h('button', { onclick: async () => { await bell.off(); bellShow(); dismiss(); toast(`Notifications are off on this ${where}`); if (!R && cloud.me && !location.hash) social.chats(); } }, 'Turn off')),
+      h('p.small.dim', {}, phone ? 'Nothing shows? Check that your phone settings allow notifications for Chrome or The Dark.' : 'Nothing shows? Check that your computer allows notifications from this browser, and that Do Not Disturb or Focus is off. The browser has to be running.')]
+        : [h('p', {}, `Get a short “You have a new message” on this ${where}, also when this page is closed.`), h('button.primary.wide', { onclick: bellOn }, 'Turn on')];
+  sheet(h('h2', {}, 'Notifications'), body, closeBtn());
+}
+const bellBtn = () => h('button.bell', { onclick: () => { if (modal.open) dismiss(); bellSheet(); } }, h('span', {}, 'Notifications'), h('small', {}, bellState()));
  
 // ---------- the two of you, in numbers ----------
 // Each phone counts its own half and saves it, encrypted like everything else.
-const blankStat = () => ({ n: 0, words: 0, photos: 0, voice: 0, stickers: 0, plays: 0, calls: 0, callSecs: 0, together: 0, days: [], hours: Array(24).fill(0), since: 0 });
+const blankStat = () => ({ n: 0, words: 0, photos: 0, voice: 0, stickers: 0, plays: 0, together: 0, days: [], hours: Array(24).fill(0), since: 0 });
 const dayNo = (t = Date.now()) => Math.floor((t - new Date(t).getTimezoneOffset() * 6e4) / 864e5);
 function count(m, st = R.stat) {
   if (m.kind === 'sys') return;
   st.last = Math.max(st.last || 0, m.at);
   st.ids = [...(st.ids || []), m.id].slice(-60);
-  if (m.kind === 'event') { if (!m.type.startsWith('call')) st.plays++; } else {
+  if (m.kind === 'event') { st.plays++; } else {
     st.n++; st.words += m.kind === 'text' ? m.text.split(/\s+/).length : 0; st.hours[new Date(m.at).getHours()]++;
     if (m.kind === 'sticker') st.stickers++; if (m.mime?.startsWith('audio')) st.voice++; else if (m.mime) st.photos++;
   }
@@ -466,7 +485,7 @@ function about() {
   sheet(h('div.card', {}, face(p.look, true), h('h2', {}, nm), h('p.dim', {}, `@${p.username} · ${R.live ? 'in this chat' : seenText(p.seen) || 'away'}`), p.bio && h('p', {}, p.bio),
     h('div.chips.center', {}, h('button', { onclick: () => { dismiss(); social.connect(p); } }, `Your ${str(p.mine.as, 30) || 'Friend'} · change`), p.note.as && h('span.bond', {}, `Calls you: ${str(p.note.as, 30)}`))),
   h('h3', {}, 'The two of you'), all ? h('div', {}, h('div.share', { role: 'img', 'aria-label': `You ${us}%, ${nm} ${100 - us}%` }, h('i', { className: `w${Math.round(us / 5) * 5}` })), h('div.ends', {}, h('span', {}, `You ${mine}`), h('span', {}, `${nm} ${theirs}`))) : h('p.dim', {}, 'Say something first. The numbers follow.'),
-  h('div.stats', {}, box(all, 'messages'), box(days.size || (all ? 1 : 0), days.size > 1 ? 'days talking' : 'day talking'), box(streak, streak === 1 ? 'day in a row' : 'days in a row'), box(span(together), 'here together'), box(sum('calls'), sum('calls') ? `calls, ${span(sum('callSecs'))}` : 'calls'), box(sum('plays'), 'games played'),
+  h('div.stats', {}, box(all, 'messages'), box(days.size || (all ? 1 : 0), days.size > 1 ? 'days talking' : 'day talking'), box(streak, streak === 1 ? 'day in a row' : 'days in a row'), box(span(together), 'here together'), box(sum('plays'), 'games played'),
     box(sum('photos') + sum('voice'), 'photos and voice notes'), box(book.match != null ? `${book.match}%` : `${book.open}/${book.all}`, book.match != null ? 'alike in the slambook' : 'slambook chapters open'), box(hour, 'your busiest hour'), box(mid(gaps.them), `${nm} replies in`), box(mid(gaps.me), 'you reply in'),
     first.me + first.them > 1 && box(first.me === first.them ? 'Even' : first.me > first.them ? 'You' : nm, 'texts first more often')),
   Number.isFinite(since) && h('p.small.dim', {}, `Counting since ${new Date(since).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}.`), closeBtn());
@@ -479,35 +498,25 @@ const EVENTS = {
   match: ['sealed a secret match. Tick yours to see if you agree.', 'sealed a secret match', 'Tick yours', 'match'], 'match-done': ['sealed theirs too. See if you matched.', 'sealed yours too', 'See', 'match'],
   spin: ['spun the bottle. See who it picked.', 'spun the bottle', 'Look', 'spin'], 'spin-in': ['is at Spin the bottle. Join in.', 'went to Spin the bottle', 'Join', 'spin'],
   tot: ['picked in This or that. Your turn.', 'picked in This or that', 'Pick', 'tot'], 'tot-done': ['picked in This or that. See if you match.', 'picked in This or that', 'See', 'tot'], 'tot-in': ['is at This or that. Join in.', 'went to This or that', 'Join', 'tot'],
-  owe: ['added something to I owe you.', 'added something to I owe you', 'Look', 'owe'],
+  owe: ['added something to I owe you.', 'added something to I owe you', 'Look', 'owe'], 'owe-due': ['wants to cash in. Time to pay up.', 'asked to cash in', 'Pay up', 'owe'],
+  'owe-done': ['says a debt is paid. Is it?', 'said a debt is paid', 'Check', 'owe'], 'owe-paid': ['agrees. Debt paid.', 'agreed a debt is paid', 'Look', 'owe'],
   slam: ['finished a slambook chapter. Finish yours to open it.', 'finished a slambook chapter', 'Open', 'slam'], 'slam-done': ['finished it too. The chapter is open.', 'finished it too. The chapter is open.', 'Read', 'slam'],
   ask: ['asked you something in the slambook.', 'asked something in the slambook', 'Answer', 'asks'], 'ask-done': ['answered your question in the slambook.', 'answered a slambook question', 'Read', 'asks'],
-  call: ['is calling', 'called', null, null], 'call-end': ['Call', 'Call', null, null], 'call-miss': ['Missed call', 'No answer', 'Call back', 'call'],
 };
-export const eventText = (m, me, name, old) => {
+export const eventText = (m, me, name) => {
   const e = Object.hasOwn(EVENTS, m.type) ? m.type : null, x = str(m.text, 80);
   if (!e) return '';
-  if (e === 'call-end') return `${x.startsWith('v') ? 'Video' : 'Voice'} call, ${span(+x.slice(1) || 0)}`;
-  if (e === 'call-miss' || (e === 'call' && old)) return me ? `No answer from ${name}` : `Missed ${x.startsWith('v') ? 'video' : 'voice'} call from ${name}`;
-  return `${me ? 'You' : name} ${EVENTS[e][me ? 1 : 0]}${x && e.startsWith('slam') ? ` (${x})` : ''}`;
+  return `${me ? 'You' : name} ${EVENTS[e][me ? 1 : 0]}${x && /^(slam|owe)/.test(e) ? ` (${x})` : ''}`;
 };
 const LIVE = { spin: 'spin-in', tot: 'tot-in' };
 function event(type, text = '') { if (R?.cloud) return post({ kind: 'event', type, text, ttl: 'keep' }); }
 function follow(m) {
   const to = EVENTS[m.type]?.[3];
   if (!to) return;
-  if (to === 'call') return R.call.start(m.text.startsWith('v'));
+  document.querySelector('.banner')?.remove();
   show('play');
   if (to === 'slam' || to === 'asks') { openGame('slam'); if (to === 'asks') R.slam.openAsks(); else R.slam.openChapter(m.text); } else openGame(to);
 }
-// A call leaves one line in the chat: calling, then how long, or missed.
-const callNotes = (room) => ({
-  log: (video) => {
-    const m = event('call', video ? 'v' : 'a');
-    return { done: (n) => { if (!room.msgs.has(m.id)) return; m.type = n ? 'call-end' : 'call-miss'; m.text = `${video ? 'v' : 'a'}${n || ''}`; if (room.stat) { room.stat.calls++; room.stat.callSecs += n; room.statDirty = true; room.statAt = 0; } if (R === room) { saveMsg(m); drawMsg(m.id); } } };
-  },
-  away: () => cloud.ring(room.person.username, 0),
-});
 function boundaries() {
   const draft = { level: R.level, block: new Set(R.block) };
   const levels = h('div.levels', {}, LEVELS.map((l, i) => h('button', { 'aria-pressed': i === draft.level, className: i === draft.level ? 'on' : '', onclick: (e) => {
@@ -515,15 +524,16 @@ function boundaries() {
     [...levels.children].forEach((b) => { b.className = b === e.currentTarget ? 'on' : ''; b.setAttribute('aria-pressed', b === e.currentTarget); });
   } }, l.name, h('small', {}, l.blurb))));
   sheet(h('h2', {}, 'How far do we go?'),
-    h('p.dim', {}, 'The room plays at the lower of your two choices. Change it whenever you like.'), levels,
-    h('h3', {}, 'Leave these out'), h('p.dim.small', {}, 'We skip them quietly.'),
-    Object.entries(TOPICS).map(([k, label]) => h('label.check', {}, h('input', { type: 'checkbox', checked: draft.block.has(k), onchange: (e) => draft.block[e.target.checked ? 'add' : 'delete'](k) }), label)),
+    h('p.dim', {}, R.peer.level == null ? `It goes up once ${R.peer.name} picks a level too. The lower one counts.` : `${R.peer.name} picked ${LEVELS[R.peer.level].name}. The lower of your two choices counts.`), levels,
     h('button.primary.wide', { onclick: () => {
       R.level = draft.level; R.block = [...draft.block];
       if (R.cloud) keepIt('p', { level: R.level, block: R.block }); else send({ t: 'prefs', level: R.level, block: R.block });
       dismiss(); drawHead(); drawPlay(); R.slam.draw(); R.nodes.forEach((_, id) => drawMsg(id));
       toast(`Playing at ${LEVELS[playLevel()].name}`);
-    } }, 'Save'), closeBtn('Cancel'));
+    } }, 'Save'), closeBtn('Cancel'),
+    // Tucked away on purpose, but always here for whoever needs it.
+    h('details.fine', { open: draft.block.size > 0 }, h('summary', {}, 'Fine print'), h('p.small.dim', {}, 'Topics to skip, for both of you:'),
+      Object.entries(TOPICS).map(([k, label]) => h('label.check.small', {}, h('input', { type: 'checkbox', checked: draft.block.has(k), onchange: (e) => draft.block[e.target.checked ? 'add' : 'delete'](k) }), label))));
 }
 
 // ---------- games ----------
@@ -531,8 +541,8 @@ const TICKETS = { truth: 'key', dare: 'dice', flirt: 'devil' };
 function drawCard(type) {
   const l = playLevel();
   const mine = (R.o.cards || []).filter((c) => c.type === type).map((c) => ({ ...c, topics: [] }));
-  const all = playable([...CARDS.filter((c) => c.type === type), ...mine]);
-  if (!all.length) return toast('Nothing left in that deck with these boundaries');
+  const all = [...lean(CARDS.filter((c) => c.type === type)), ...playable(mine)];
+  if (!all.length) return toast('Nothing left in that deck at these settings');
   // Lean towards the level you both chose, and avoid repeats until the deck runs out.
   R.used ||= new Set();
   let pool = all.filter((c) => !R.used.has(c.text));
@@ -580,23 +590,27 @@ const skip = () => { post({ kind: 'sys', text: `${R.o.name} skipped a card. No q
 
 // Built once; later updates only touch the parts that changed, so half-typed text survives.
 function buildPlay() {
-  const sealed = h('input', { maxLength: 300, placeholder: 'Ask what you keep not asking', 'aria-label': 'Sealed question' });
-  Object.assign(R.ui, { deck: h('p.dim'), draft: h('div'), table: h('div.table'), tot: h('div'),
+  const sealed = h('textarea', { rows: 2, maxLength: 300, placeholder: 'Ask what you keep not asking', 'aria-label': 'Sealed question' });
+  Object.assign(R.ui, { deck: h('p.dim'), draft: h('div'), table: h('div.table'), tot: h('div'), ami: h('div.ami'),
     tickets: h('div.draw', {}, Object.entries(TICKETS).map(([t, art]) => h('button', { 'data-type': t, onclick: () => drawCard(t) }, h(`span.art.${art}`), t[0].toUpperCase() + t.slice(1)))) });
+  const own = h('input', { maxLength: 120, placeholder: 'Or your own: Am I...', 'aria-label': 'Your own question' });
   const room = R;
-  R.games = createGames({ store: R.cloud ? (id, data, ttl) => { if (R === room) keepIt(id, data, ttl, true); } : null, h, me: R.o.role === 'host' ? 'h' : 'g', peerName: () => R.peer.name, live: () => R.live, send: (m) => !!R.link && send(m), post, toast, shower: (...a) => { if (!R?.loading) shower(...a); }, playable, pick, str, rid,
+  R.games = createGames({ store: R.cloud ? (id, data, ttl) => { if (R === room) keepIt(id, data, ttl, true); } : null, h, me: R.o.role === 'host' ? 'h' : 'g', peerName: () => R.peer.name, live: () => R.live, send: (m) => !!R.link && send(m), post, toast, shower: (...a) => { if (!R?.loading) shower(...a); }, playable, lean, pick, str, rid,
     tell: tellGame, event, talk: (text) => { setReply({ text }); show('chat'); R.ui.input.focus(); }, room: R.o.room, still: isStill });
-  R.slam = createSlam({ who: R.cloud ? R.cloud.who : R.o.role === 'host' ? 'h' : 'g', name: () => R?.peer.name || '', level: playLevel, rid, shower: (...a) => { if (!R?.loading) shower(...a); }, tell: event, send: (m) => !!R?.link && send(m),
+  R.slam = createSlam({ who: R.cloud ? R.cloud.who : R.o.role === 'host' ? 'h' : 'g', name: () => R?.peer.name || '', level: playLevel, skips: (c) => (c.topics || []).some((t) => blocked().has(t)), unlock: () => boundaries(), rid, shower: (...a) => { if (!R?.loading) shower(...a); }, tell: event, send: (m) => !!R?.link && send(m),
     store: R.cloud ? (id, data) => { if (R === room) keepIt(id, data, null); } : null, wipe: (id) => room.sync.do(id, async () => { await room.cloud.del([id]); told(room); }),
     talk: (text) => { setReply({ text }); show('chat'); R.ui.input.focus(); }, draft: { load: () => JSON.parse(localStorage.getItem(draftKey())), save: (d) => { if (R?.cloud) try { localStorage.setItem(draftKey(), JSON.stringify(d)); } catch { /* the page still works */ } } } });
   const extra = {
     tot: ['dice', 'This or that', R.ui.tot],
-    sealed: ['envelope', 'Sealed question', h('div', {}, h('p.dim', {}, 'They have to break the seal to read it.'),
-      h('form.row', { onsubmit: (e) => { e.preventDefault(); const v = sealed.value.trim(); if (v) { post({ kind: 'sealed', text: v }); sealed.value = ''; toast('Sealed and sent'); } } }, h('div.grow', {}, sealed), h('button.primary', {}, 'Seal and send')))],
-    cute: ['cherry', 'Am I cute?', h('div', {}, h('p.dim', {}, 'A fair, unbiased question. The No button may be shy.'), h('button.primary', { onclick: () => { post({ kind: 'cute', text: 'Do you think I am cute?' }); toast('Asked. Now act casual.'); } }, 'Ask them'))],
+    cute: ['cherry', 'Am I...?', h('div', {}, h('p.dim', {}, 'A fair, unbiased question. The No button may be shy.'), R.ui.ami,
+      h('form.row.gap', { onsubmit: (e) => { e.preventDefault(); const v = own.value.trim(); if (v) { own.value = ''; askAmI(v); } } }, h('div.grow', {}, own), h('button.primary', {}, 'Ask')))],
     scan: ['neon', 'Chemistry scanner', h('div', {}, h('p.dim', {}, 'Hold your thumb down. Extremely scientific.'), scanner())],
   };
-  const all = { ...Object.fromEntries(Object.entries(GAMES).map(([k, [art, name]]) => [k, [art, name, R.games.box[k]]])), ...extra };
+  // The question of the day, and under it the ones you write yourself.
+  const ownQ = h('div', {}, h('h2.more', {}, 'Ask your own'), h('p.dim', {}, 'It lands in the chat, and they have to break the seal to read it.'),
+    h('form', { onsubmit: (e) => { e.preventDefault(); const v = sealed.value.trim(); if (v) { post({ kind: 'sealed', text: v }); sealed.value = ''; toast('Sealed and sent'); } } }, sealed,
+      h('div.row.gap', {}, h('button.primary', {}, 'Seal and send'), h('button', { type: 'button', onclick: () => { const l = lean(ASKS); sealed.value = (pick(l.filter((x) => x.text !== sealed.value)) || l[0])?.text || ''; } }, 'Give me an idea'))));
+  const all = { ...Object.fromEntries(Object.entries(GAMES).map(([k, [art, name]]) => [k, [art, name, k === 'daily' ? h('div', {}, R.games.box[k], ownQ) : R.games.box[k]]])), ...extra };
   R.ui.tiles = Object.fromEntries(Object.entries(all).map(([k, [art, name]]) => [k, h('button.tile', { onclick: () => openGame(k) }, h(`span.art.${art}`), h('span', {}, name))]));
   R.ui.views = Object.fromEntries(Object.entries(all).map(([k, [, name, body]]) => [k, h('div.game', { hidden: true }, h('button.plain.back', { onclick: () => openGame(null) }, '← All games'), h('h1', {}, name), body)]));
   R.ui.views.slam = h('div.game', { hidden: true }, h('button.plain.back', { onclick: () => openGame(null) }, '← All games'), R.slam.box);
@@ -627,13 +641,15 @@ function ping(k) { if (!R.loading && !(R.tab === 'play' && R.game === k)) { R.ui
 // Something happened in a game they are not looking at: mark its tile and say so.
 function tellGame(k, text) {
   if (!R || R.loading) return;
-  bell.notify('Your turn');
+  bell.notify();
   if (R.tab === 'play' && R.game === k) return;
   if (!R.cloud && !R.ui.tiles[k].classList.contains('ping')) toast(text); // with an account the chat says it
   ping(k);
 }
+const askAmI = (text) => { post({ kind: 'cute', text }); toast('Asked. Now act casual.'); };
 function drawPlay() {
   if (!R) return;
+  R.ui.ami.replaceChildren(...lean(AM_I).sort((a, b) => b.level - a.level).map((x) => h('button', { onclick: () => askAmI(x.text) }, x.text)));
   R.ui.deck.textContent = `Tap a ticket to open it. Playing at ${LEVELS[playLevel()].name}.`;
   if (R.draft && !R.ui.draft.contains(document.activeElement)) drawDraft();
   drawTable();
@@ -654,7 +670,8 @@ function scanner() {
 function drawTot() {
   const g = R.tot;
   const start = () => {
-    const all = playable(PAIRS);
+    const all = lean(PAIRS);
+    if (!all.length) return toast('Nothing left at these settings');
     const p = pick(all.filter((x) => x.a !== g?.a)) || all[0];
     R.tot = { id: rid(), a: p.a, b: p.b, level: p.level };
     if (R.cloud) keepIt('tot', { id: R.tot.id, a: p.a, b: p.b, level: p.level }); else send({ t: 'tot', id: R.tot.id, a: p.a, b: p.b, level: p.level });
@@ -702,7 +719,7 @@ function buildChat() {
 }
 function emptyNote() {
   if (R.loading) return;
-  if (!R.msgs.size) R.ui.log.replaceChildren(h('div.empty.dim', {}, h('h3', {}, 'Nobody has said anything yet.'), 'Someone has to go first. Steal a line:', h('div.lines', {}, playable(LINES).sort(() => Math.random() - 0.5).slice(0, 3).map((l) => h('button', { onclick: () => useLine(l.text) }, l.text))), h('p.small', {}, 'Tap a message for options. Swipe it to reply.')));
+  if (!R.msgs.size) R.ui.log.replaceChildren(h('div.empty.dim', {}, h('h3', {}, 'Nobody has said anything yet.'), 'Someone has to go first. Steal a line:', h('div.lines', {}, lean(LINES).sort(() => Math.random() - 0.5).slice(0, 3).map((l) => h('button', { onclick: () => useLine(l.text) }, l.text))), h('p.small', {}, 'Tap a message for options. Swipe it to reply.')));
   else R.ui.log.querySelector('.empty')?.remove();
 }
 // Stickers travel as a name only; both phones already have the pictures.
@@ -719,7 +736,7 @@ function tray(tab) {
     const i = R.ui.input; i.setRangeText(e, i.selectionStart, i.selectionEnd, 'end'); R.ui.fit();
   } }, e)));
   const effects = () => h('div.levels', {}, Object.entries(EFFECTS).map(([k, [n, about]]) => h('button', { type: 'button', className: (R.fx || '') === k ? 'on' : '', onclick: () => { setFx(k); tray(null); R.ui.input.focus(); } }, n, h('small', {}, about))));
-  const lines = () => h('div.levels', {}, playable(LINES).reverse().map((l) => h('button', { type: 'button', onclick: () => useLine(l.text) }, l.text)));
+  const lines = () => h('div.levels', {}, lean(LINES).reverse().map((l) => h('button', { type: 'button', onclick: () => useLine(l.text) }, l.text)));
   t.replaceChildren(h('div.row', {}, ['Emoji', 'Stickers', 'GIFs', 'Effects', 'Lines'].map((n) => h('button', { type: 'button', className: n === tab ? 'on' : '', 'aria-pressed': String(n === tab), onclick: () => tray(n) }, n))),
     h('div.shelf', {}, tab === 'Emoji' ? emoji() : tab === 'Effects' ? effects() : tab === 'Lines' ? lines() : pack(tab === 'GIFs'), tab === 'GIFs' && h('p.small.dim', {}, 'To send your own GIF, use 📎.')));
 }
@@ -782,11 +799,11 @@ function add(m) {
   if (m.kind === 'card') drawTable();
   if (m.me || near) R.ui.log.scrollTop = 1e9;
   if (m.me) return;
-  if (document.hidden) bell.notify(m.type === 'call' ? 'Someone is calling' : m.kind === 'event' ? 'Your turn' : 'New message');
+  if (document.hidden) bell.notify();
   if (!chatVisible()) setUnread(R.unread + 1);
   // Shown at the top too, unless they are already looking at that very game.
   const to = m.kind === 'event' && EVENTS[m.type]?.[3];
-  if (to && to !== 'call') { if (!((R.tab === 'play' || innerWidth >= 900) && R.game === (to === 'asks' ? 'slam' : to))) banner(eventText(m, false, R.peer.name), () => follow(m), EVENTS[m.type][2]); } else if (!chatVisible() && !['sys', 'event'].includes(m.kind)) {
+  if (to) { if (!((R.tab === 'play' || innerWidth >= 900) && R.game === (to === 'asks' ? 'slam' : to))) banner(eventText(m, false, R.peer.name), () => follow(m), EVENTS[m.type][2]); } else if (!chatVisible() && !['sys', 'event'].includes(m.kind)) {
     banner(`${R.peer.name}: ${social.preview(m)}`, () => show('chat'), 'Reply');
   }
 }
@@ -834,7 +851,6 @@ function sweep() {
   for (const m of [...R.msgs.values()]) {
     if (m.dies && m.dies <= Date.now()) remove(m.id);
     else if (m.dies) { const n = R.nodes.get(m.id)?.querySelector('.left'); if (n) n.textContent = left(m); }
-    if (m.type === 'call' && !m.stale && !R.call.busy() && Date.now() - m.at > 70000) { m.stale = true; drawMsg(m.id); }
   }
   if (R.cloud && R.stat) { if (R.live && !document.hidden) { R.stat.together++; R.statDirty = true; } saveStats(); }
   if (R.typingAt && R.typingAt < Date.now()) { R.typingAt = 0; drawHead(); }
@@ -910,8 +926,8 @@ function drawMsg(id) {
   if (!m) return;
   let node;
   if (m.kind === 'sys' || m.kind === 'event') {
-    const e = m.kind === 'event' && EVENTS[m.type], show_ = e && e[2] && (!m.me || m.type === 'call-miss');
-    node = h(`div.msg.sys${e ? '.event' : ''}`, {}, h('span', {}, e ? eventText(m, m.me, R.peer.name, m.stale) : m.text, h('small', {}, clockOf(m.at))), show_ && h('button', { onclick: () => follow(m) }, m.me ? 'Call again' : e[2]));
+    const e = m.kind === 'event' && EVENTS[m.type], show_ = e && !m.me;
+    node = h(`div.msg.sys${e ? '.event' : ''}`, {}, h('span', {}, e ? eventText(m, m.me, R.peer.name) : m.text, h('small', {}, clockOf(m.at))), show_ && h('button', { onclick: () => follow(m) }, e[2]));
   } else {
     const special = ['card', 'sealed', 'cute'].includes(m.kind), loose = m.kind === 'sticker' || jumbo(m);
     node = h(`div.msg${m.me ? '.me' : '.them'}${m.kind === 'sticker' ? '.bare' : ''}${special ? '.special' : ''}${jumbo(m) ? '.jumbo' : ''}${m.mime && !m.mime.startsWith('audio') ? '.pic' : ''}${m.fx ? `.fx-${m.fx}` : ''}`, {},
@@ -1081,9 +1097,8 @@ function receive(m) {
     // Saved things come only from the database; the direct link carries what happens live.
     if (m.t === 'poke') return void R.sync.pull();
     if (m.t === 'at') { R.peerGame = str(m.g, 10) || null; return; }
-    if (!['typing', 'call', 'rtc', 'guess', 'owe', 'spin'].includes(m.t)) return;
+    if (!['typing', 'guess', 'owe', 'spin'].includes(m.t)) return;
   }
-  if (m.t === 'rtc') return R.call.receive(m);
   if (R.games.receive(m) || R.slam.receive(m)) return;
   const mine = R.msgs.get(m.id);
   switch (m.t) {
@@ -1100,16 +1115,15 @@ function receive(m) {
     case 'ack': { const x = R.out.get(m.id); R.out.delete(m.id); if (x) { x.acked = true; const n = R.nodes.get(m.id)?.querySelector('.tick'); if (n) n.replaceWith(tickEl(x)); } break; }
     case 'del': R.inbound.delete(m.id); R.seen.add(m.id); remove(m.id); break;
     case 'burn': burn(); toast(`${R.peer.name} burned the chat`); break;
-    case 'react': if (mine) { mine.theirReact = str(m.e, 16); drawMsg(m.id); if (mine.theirReact) { bell.notify('New reaction'); if (['🔥', '😈'].includes(mine.theirReact)) shower(); } } break;
+    case 'react': if (mine) { mine.theirReact = str(m.e, 16); drawMsg(m.id); if (mine.theirReact) { bell.notify('You have a new reaction'); if (['🔥', '😈'].includes(mine.theirReact)) shower(); } } break;
     // Each person can change only their own words.
     case 'edit': if (mine && !mine.me && ['text', 'card', 'sealed'].includes(mine.kind) && mine.ttl !== 'once' && str(m.text)) { mine.text = str(m.text); mine.edited = true; drawMsg(m.id); drawTable(); } break;
     case 'cuteyes': if (mine?.kind === 'cute') { mine.yes = true; drawMsg(m.id); shower(); toast('They said yes. Of course they did.'); } break;
     case 'tot': if (lvl(m.level) <= R.level) { R.tot = { id: str(m.id, 40), a: str(m.a, 80), b: str(m.b, 80) }; drawPlay(); tellGame('tot', `${R.peer.name} started This or that`); } break;
     case 'totvote': if (R.tot?.id === m.id) { R.tot.voted = true; reveal(); drawPlay(); } break;
     case 'totshow': if (R.tot?.id === m.id && R.tot.mine != null && R.tot.theirs == null) totDone(m.c ? 1 : 0); break;
-    case 'call': if (m.s === 'ring' && modal.open && !R.viewing) dismiss(); if (m.s === 'ring') bell.notify('Someone is calling'); R.call.receive(m); break;
     case 'friend': onFriend(m); break;
-    case 'bye': burn(); R.call.end(null, false); R.games.forget(); R.slam.forget(); toast(`${R.peer.name} left and burned the chat`); break;
+    case 'bye': burn(); R.games.forget(); R.slam.forget(); toast(`${R.peer.name} left and burned the chat`); break;
   }
 }
 // Only known kinds, sizes and names get through, whoever sent them.
@@ -1218,7 +1232,7 @@ function route(first) {
 }
 addEventListener('hashchange', () => route());
 addEventListener('beforeunload', (e) => { if (R?.cloud ? R.sync.pending() : R?.msgs.size) e.preventDefault(); });
-const social = createSocial({ app, hero, secret: holdForStudio, openChat: openPerson, pickTheme, bellBtn, installBtn, eventText, oldRooms: () => savedRooms('Your saved rooms'), inRoom: () => R?.person?.username,
+const social = createSocial({ app, hero, secret: holdForStudio, openChat: openPerson, pickTheme, bellBtn, bellOn, bellSheet, installBtn, eventText, oldRooms: () => savedRooms('Your saved rooms'), inRoom: () => R?.person?.username,
   go: (u) => { const want = u ? `#@${u}` : ''; if (location.hash === want) route(); else location.hash = want; }, land: () => route(),
   onPeople: (list) => {
     if (!R?.person) return;
