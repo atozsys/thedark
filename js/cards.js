@@ -288,6 +288,47 @@ You wake up at 3 a.m. and {n} is already awake, hand moving. Go. | touch
 {n} calls you a good one. Or a bad one. Which works better?
 Round two: how many minutes does {n} get to recover?
 `],
+// For when you are in the same room.
+[C, D, `
+Walk towards {n} like it is a catwalk. Commit to it.
+Hold {n}'s gaze for thirty seconds. Whoever laughs owes a snack.
+Play with {n}'s hair until your next turn. | touch
+Kiss {n} somewhere that is not their mouth. | touch
+`],
+[R, D, `
+Hug {n} until you both breathe at the same speed. | touch
+Sit behind {n}, arms around them, for the next two cards. | touch
+Kiss {n} the way you wish the first kiss had gone. | touch
+Hold {n}'s face and say one true thing. | touch
+`],
+[X, T, `
+If {n} could film thirty seconds of you tonight, which thirty would you choose? | fantasy
+Which room have you and {n} not ruined yet, and what is the plan? | fantasy
+What did you want to do to {n} the last time you met, and kept quiet about? | touch
+What is the best thing {n} could whisper to you in a full lift?
+How would you want {n} to hold you down? | touch
+Being praised or being degraded: which words should {n} use on you? | fantasy
+Describe the threesome in your head. Does {n} join in or watch? | fantasy
+`],
+[X, D, `
+Close your eyes. {n} touches you in three places and you name each one. | touch
+Give {n} a lap dance for one whole song. {n} picks the song. | touch body
+Take {n}'s hand and put it exactly where you want it. | touch
+Kiss {n}'s neck for a full minute. Hands behind your back. | touch
+Run an ice cube down {n} and follow it with your tongue. | touch
+Let {n} pin your wrists above your head until you say please. | touch
+Take off everything except one thing. {n} chooses what stays. | body
+Stand at a mirror with {n} behind you. {n} says what they see. | body
+Use only your teeth to take off something {n} is wearing. | touch
+Let {n} tease you for five minutes. You are not allowed to finish. | touch
+Go down on {n} for sixty seconds, then stop, however much they complain. | touch
+Bend over and let {n} spank you five times. Count them out loud. | touch
+Touch yourself while {n} watches. {n} says when to stop. | fantasy
+Let {n} choose a toy and use it on you for one song. | fantasy
+Kneel in front of {n} and wait for one order. | fantasy
+Kiss down {n}'s stomach and stop one centimetre too early. | touch
+Sit on {n}'s lap and move, but no kissing allowed. | touch
+`],
 ].flatMap(([level, type, s]) => lines(s).map((c) => ({ level, type, ...c })));
 
 const deck = (list) => list.flatMap(([level, s]) => lines(s).map((c) => ({ level, ...c })));
