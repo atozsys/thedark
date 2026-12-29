@@ -11,7 +11,7 @@ const un = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const hex = (u) => Array.from(new Uint8Array(u), (b) => b.toString(16).padStart(2, '0')).join('');
 
 export class CloudError extends Error { constructor(kind, text) { super(text || kind); this.kind = kind; } }
-export async function rpc(name, args = {}) {
+async function rpc(name, args = {}) {
   let r;
   const stop = new AbortController(), t = setTimeout(() => stop.abort(), 30000);
   try {
@@ -102,7 +102,12 @@ export async function changePassword(old, next) {
   const a = await fromPassword(me.username, old), b = await fromPassword(me.username, next);
   return rpc('password', { p_token: me.token, p_old: a.proof, p_new: b.proof, p_vault: await sealJson(b.lock, 'vault', me.jwk) });
 }
-export const checkPassword = async (pass) => !!(await rpc('login', { p_user: me.username, p_secret: (await fromPassword(me.username, pass)).proof })).ok;
+export async function checkPassword(pass) {
+  const r = await rpc('login', { p_user: me.username, p_secret: (await fromPassword(me.username, pass)).proof });
+  // Checking signs in once more; do not leave that extra sign-in open.
+  if (r.ok) rpc('logout', { p_token: r.token }).catch(() => {});
+  return !!r.ok;
+}
 export const deleteMe = async (pass) => rpc('delete_me', { p_token: me.token, p_secret: (await fromPassword(me.username, pass)).proof });
 
 // ---------- people ----------

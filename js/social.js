@@ -4,7 +4,7 @@ import * as cloud from './cloud.js';
 import * as bell from './notify.js';
 import { STICKERS, THEMES } from './decks.js';
 
-export const BONDS = ['Friend', 'Best friend', 'Crush', 'Girlfriend', 'Boyfriend', 'Partner in crime', 'Life partner', 'Wife', 'Husband', 'Secret', 'Trouble', 'Ex'];
+const BONDS = ['Friend', 'Best friend', 'Crush', 'Girlfriend', 'Boyfriend', 'Partner in crime', 'Life partner', 'Wife', 'Husband', 'Secret', 'Trouble', 'Ex'];
 const FACES = ['devil', 'neon', 'cherry', 'heart', 'dice', 'rings', 'candle', 'cuffs', 'pinkrose', 'key', 'bottle'];
 export const face = (look, big) => h(`span.face${big ? '.big' : ''}.c${[0, 1, 2, 3, 4, 5].includes(look?.c) ? look.c : 0}`, { 'aria-hidden': 'true' }, h(`span.art.${FACES.includes(look?.a) ? look.a : 'heart'}`));
 export const nameOf = (p) => str(p.mine?.nick, 30) || p.name;
